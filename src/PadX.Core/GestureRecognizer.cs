@@ -1,0 +1,330 @@
+namespace PadX.Core;
+
+/// <summary>Recognizes gestures from an ordered stream of frames for one touchpad.</summary>
+/// <remarks>Use one instance per device. Serialize calls and reset it on device or input-session changes.</remarks>
+public sealed class GestureRecognizer
+{
+    private readonly Zone[] zones;
+    private readonly GestureThresholds thresholds;
+    private HashSet<int> previousDownIds = [];
+    private TrackedGesture? active;
+    private PendingTap? pendingTap;
+    private bool waitForRelease;
+    private DateTimeOffset? lastTimestamp;
+    private DateTimeOffset? lastFrameAt;
+
+    internal bool IsSlideActive => active?.Phase == Phase.SlideLocked;
+    internal bool SlideCompleted { get; private set; }
+    internal double SlideLockDistance => thresholds.SlideMinMovement;
+
+    public GestureRecognizer(IEnumerable<Zone> zones, GestureThresholds? thresholds = null)
+    {
+        ArgumentNullException.ThrowIfNull(zones);
+        this.zones = zones.ToArray();
+        this.thresholds = thresholds ?? new GestureThresholds();
+        this.thresholds.Validate();
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var zone in this.zones)
+        {
+            if (zone is null || string.IsNullOrWhiteSpace(zone.Id) || !ids.Add(zone.Id) ||
+                !IsNormalized(zone.X) || !IsNormalized(zone.Y) ||
+                !(zone.Width > 0 && zone.Height > 0 && zone.Width <= 1 && zone.Height <= 1) ||
+                zone.X + zone.Width > 1 || zone.Y + zone.Height > 1)
+            {
+                throw new ArgumentException("Zones must have unique IDs and positive rectangles within the pad.", nameof(zones));
+            }
+        }
+    }
+
+    /// <summary>Processes a frame and returns any gestures recognized in emission order.</summary>
+    /// <param name="frame">A complete frame, or null to signal missing input.</param>
+    /// <param name="profile">The effective binding context to snapshot if a finger lands on this frame.</param>
+    public IReadOnlyList<GestureEvent> ProcessFrame(ContactFrame? frame, Profile? profile = null)
+    {
+        SlideCompleted = false;
+        if (frame?.Contacts is null || frame.Timestamp < lastTimestamp)
+        {
+            LoseInput();
+            return [];
+        }
+
+        var downIds = new HashSet<int>();
+        var confidentIds = new HashSet<int>();
+        var downCount = 0;
+        Contact? down = null;
+        Contact? release = null;
+        foreach (var contact in frame.Contacts)
+        {
+            if (contact.IsTipDown)
+                downIds.Add(contact.Id);
+            if (!contact.IsConfident)
+                continue;
+            if (contact.Id < 0 || !IsNormalized(contact.X) || !IsNormalized(contact.Y) ||
+                !confidentIds.Add(contact.Id))
+            {
+                LoseInput();
+                return [];
+            }
+
+            if (contact.IsTipDown)
+            {
+                down = contact;
+                downCount++;
+            }
+            else if (contact.Id == active?.Landing.Id)
+                release = contact;
+        }
+
+        var events = new List<GestureEvent>();
+        var now = frame.Timestamp;
+        ExpireTap(now, events);
+        if (active is not null && now - lastFrameAt > thresholds.MaxFrameGap)
+            Cancel(events, down is not null);
+        lastTimestamp = lastFrameAt = now;
+
+        if (waitForRelease)
+        {
+            waitForRelease = down is not null;
+        }
+        else if (downCount > 1)
+        {
+            Cancel(events, fingersStillDown: true);
+        }
+        else if (active is { } tracking)
+        {
+            if (down is { } current && current.Id == tracking.Landing.Id)
+                Track(tracking, current, now, events);
+            else if (down is null && release is { } up)
+                Finish(tracking, up, now, events);
+            else
+                Cancel(events, down is not null);
+        }
+        else if (down is { } landing && !previousDownIds.Contains(landing.Id))
+        {
+            Start(landing, now, profile, events);
+        }
+
+        previousDownIds = downIds;
+        return events;
+    }
+
+    /// <summary>Releases a deferred single tap when its double-tap window expires, even without another frame.</summary>
+    /// <remarks>Use the same ordered time source as the frames. Holds require a confirming frame.</remarks>
+    public IReadOnlyList<GestureEvent> AdvanceTime(DateTimeOffset timestamp)
+    {
+        if (timestamp < lastTimestamp)
+            throw new ArgumentOutOfRangeException(nameof(timestamp), "Time must advance monotonically.");
+
+        var events = new List<GestureEvent>();
+        ExpireTap(timestamp, events);
+        if (active is not null && timestamp - lastFrameAt > thresholds.MaxFrameGap)
+            Cancel(events, fingersStillDown: true);
+        lastTimestamp = timestamp;
+        return events;
+    }
+
+    /// <summary>Clears all recognition state and establishes a new input session.</summary>
+    public void Reset()
+    {
+        SlideCompleted = false;
+        active = null;
+        pendingTap = null;
+        waitForRelease = false;
+        previousDownIds.Clear();
+        lastTimestamp = lastFrameAt = null;
+    }
+
+    private void Start(Contact landing, DateTimeOffset now, Profile? profile, List<GestureEvent> events)
+    {
+        var zone = zones.FirstOrDefault(zone => landing.X >= zone.X && landing.X <= zone.X + zone.Width &&
+            landing.Y >= zone.Y && landing.Y <= zone.Y + zone.Height);
+        if (zone is null)
+        {
+            Cancel(events, fingersStillDown: true);
+            return;
+        }
+
+        var snapshot = Snapshot(profile);
+        if (pendingTap is { } first &&
+            (first.Event.ZoneId != zone.Id || !SameContext(first.Event.Profile, snapshot, zone.Id) ||
+             Distance(first.Landing, landing) > thresholds.DoubleTapMaxDistance))
+        {
+            EmitPendingTap(events);
+        }
+
+        active = new TrackedGesture(zone, landing, now, snapshot);
+    }
+
+    private void Track(TrackedGesture tracking, Contact contact, DateTimeOffset now, List<GestureEvent> events)
+    {
+        if (tracking.Phase == Phase.Held)
+            return;
+
+        var dx = contact.X - tracking.Landing.X;
+        var dy = contact.Y - tracking.Landing.Y;
+        var along = tracking.Horizontal ? dx : dy;
+        var cross = tracking.Horizontal ? dy : dx;
+        if (Math.Abs(cross) >= thresholds.SlideMaxCrossAxisMovement ||
+            (Math.Abs(along) >= thresholds.SlideMinMovement && Math.Abs(cross) > Math.Abs(along)))
+        {
+            Cancel(events, fingersStillDown: true);
+            return;
+        }
+
+        UpdateMovement(tracking, contact);
+        if (!tracking.CanTap)
+            EmitPendingTap(events);
+
+        if (tracking.Phase == Phase.SlideLocked || Math.Abs(along) >= thresholds.SlideMinMovement)
+        {
+            var delta = along - tracking.LastSlidePosition;
+            if (delta != 0)
+            {
+                EmitPendingTap(events);
+                tracking.Phase = Phase.SlideLocked;
+                tracking.LastSlidePosition = along;
+                var direction = tracking.Horizontal
+                    ? (delta < 0 ? GestureDirection.Left : GestureDirection.Right)
+                    : (delta < 0 ? GestureDirection.Up : GestureDirection.Down);
+                events.Add(BuildEvent(tracking, GestureKind.Slide, contact, now, delta, direction));
+            }
+        }
+        else if (tracking.CanHold && now - tracking.StartedAt >= thresholds.HoldDuration)
+        {
+            EmitPendingTap(events);
+            tracking.Phase = Phase.Held;
+            events.Add(BuildEvent(tracking, GestureKind.Hold, contact, now));
+        }
+    }
+
+    private void Finish(TrackedGesture tracking, Contact contact, DateTimeOffset now, List<GestureEvent> events)
+    {
+        SlideCompleted = tracking.Phase == Phase.SlideLocked;
+        active = null;
+        UpdateMovement(tracking, contact);
+        if (tracking.Phase != Phase.Tracking || !tracking.CanTap ||
+            now - tracking.StartedAt >= thresholds.TapMaxDuration)
+        {
+            EmitPendingTap(events);
+            return;
+        }
+
+        if (pendingTap is { } first)
+        {
+            pendingTap = null;
+            // Use the first landing's context for the combined gesture.
+            events.Add(BuildEvent(tracking, GestureKind.DoubleTap, contact, now) with
+            {
+                StartedAt = first.Event.StartedAt,
+                Profile = first.Event.Profile,
+                Binding = FindBinding(first.Event.Profile, tracking.Zone.Id, GestureKind.DoubleTap)
+            });
+            return;
+        }
+
+        var tap = BuildEvent(tracking, GestureKind.Tap, contact, now);
+        if (tracking.Profile is null || FindBinding(tracking.Profile, tracking.Zone.Id, GestureKind.DoubleTap) is not null)
+            pendingTap = new PendingTap(tap, tracking.Landing);
+        else
+            events.Add(tap);
+    }
+
+    private void UpdateMovement(TrackedGesture tracking, Contact contact)
+    {
+        var distance = Distance(tracking.Landing, contact);
+        tracking.CanTap &= distance < thresholds.TapMaxMovement;
+        tracking.CanHold &= distance < thresholds.HoldMaxMovement;
+    }
+
+    private void ExpireTap(DateTimeOffset now, List<GestureEvent> events)
+    {
+        if (pendingTap is { } tap && now - tap.Event.EndedAt >= thresholds.DoubleTapInterval)
+            EmitPendingTap(events);
+    }
+
+    private void EmitPendingTap(List<GestureEvent> events)
+    {
+        if (pendingTap is { } tap)
+            events.Add(tap.Event);
+        pendingTap = null;
+    }
+
+    private void Cancel(List<GestureEvent> events, bool fingersStillDown)
+    {
+        active = null;
+        waitForRelease = fingersStillDown;
+        EmitPendingTap(events);
+    }
+
+    private void LoseInput()
+    {
+        active = null;
+        pendingTap = null;
+        waitForRelease = true;
+    }
+
+    private static double Distance(Contact first, Contact second) =>
+        double.Hypot(second.X - first.X, second.Y - first.Y);
+
+    private static bool IsNormalized(double value) => value is >= 0 and <= 1;
+
+    private static GestureEvent BuildEvent(TrackedGesture tracking, GestureKind kind, Contact contact,
+        DateTimeOffset now, double delta = 0, GestureDirection direction = GestureDirection.None) =>
+        new(tracking.Zone.Id, kind, delta)
+        {
+            Direction = direction,
+            StartedAt = tracking.StartedAt,
+            EndedAt = now,
+            ContactId = contact.Id,
+            MovementX = contact.X - tracking.Landing.X,
+            MovementY = contact.Y - tracking.Landing.Y,
+            Profile = tracking.Profile,
+            Binding = FindBinding(tracking.Profile, tracking.Zone.Id, kind)
+        };
+
+    private static Binding? FindBinding(Profile? profile, string zoneId, GestureKind kind) =>
+        profile?.Bindings.FirstOrDefault(binding => binding.ZoneId == zoneId && binding.Gesture == kind);
+
+    private static Profile? Snapshot(Profile? profile) => profile is null ? null : profile with
+    {
+        Bindings = Array.AsReadOnly(profile.Bindings.Select(binding => binding with
+        {
+            Actions = Array.AsReadOnly(binding.Actions.ToArray())
+        }).ToArray())
+    };
+
+    private static bool SameContext(Profile? first, Profile? second, string zoneId)
+    {
+        if (first is null || second is null)
+            return first is null && second is null;
+        if (first.Name != second.Name || first.Process != second.Process)
+            return false;
+
+        return Enum.GetValues<GestureKind>().All(kind =>
+        {
+            var firstBinding = FindBinding(first, zoneId, kind);
+            var secondBinding = FindBinding(second, zoneId, kind);
+            return firstBinding is null || secondBinding is null
+                ? firstBinding is null && secondBinding is null
+                : firstBinding.Actions.SequenceEqual(secondBinding.Actions);
+        });
+    }
+
+    private enum Phase { Tracking, SlideLocked, Held }
+
+    private sealed record PendingTap(GestureEvent Event, Contact Landing);
+
+    private sealed class TrackedGesture(Zone zone, Contact landing, DateTimeOffset startedAt, Profile? profile)
+    {
+        public Zone Zone { get; } = zone;
+        public bool Horizontal => Zone.Width >= Zone.Height;
+        public Contact Landing { get; } = landing;
+        public DateTimeOffset StartedAt { get; } = startedAt;
+        public Profile? Profile { get; } = profile;
+        public Phase Phase { get; set; }
+        public bool CanTap { get; set; } = true;
+        public bool CanHold { get; set; } = true;
+        public double LastSlidePosition { get; set; }
+    }
+}

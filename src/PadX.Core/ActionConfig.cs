@@ -1,4 +1,17 @@
+using System.Text.Json.Serialization;
+
 namespace PadX.Core;
 
-/// <summary>Identifies a configured action by its settings-file type.</summary>
-public sealed record ActionConfig(string Type);
+/// <summary>Identifies a configured action and optional level settings.</summary>
+public sealed record ActionConfig(string Type)
+{
+    /// <summary>Percentage points per usable long-axis length of the zone. Defaults to 500.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Sensitivity { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Minimum { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Maximum { get; init; }
+}

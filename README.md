@@ -1,6 +1,6 @@
 # PadX
 
-PadX is a Windows Precision Touchpad gesture customization app built with C#, .NET 10, WPF, and MVVM. The project includes a minimal WPF shell and a console reader for validating live Precision Touchpad input.
+PadX is a Windows Precision Touchpad gesture customization app built with C#, .NET 10, WPF, and MVVM. The Windows console can capture touchpad reports or use edge slides to adjust laptop brightness and system volume.
 
 The [architecture plan](doc/plan.md) describes the intended features and implementation milestones.
 
@@ -8,11 +8,11 @@ The [architecture plan](doc/plan.md) describes the intended features and impleme
 
 | Project | Responsibility | References |
 | --- | --- | --- |
-| `PadX.Core` | Platform-independent models, action and engine contracts, and future gesture recognition | — |
+| `PadX.Core` | Platform-independent models, action and engine contracts, and gesture recognition | — |
 | `PadX.Input` | Windows Raw Input and HidP decoding for Precision Touchpads | Input.Processing |
 | `PadX.Input.Processing` | Portable report validation, frame reassembly, and capture replay | Core |
-| `PadX.Reader` | Windows capture console and cross-platform replay command | Input (Windows target), Input.Processing |
-| `PadX.Actions` | Windows actions for volume, brightness, shortcuts, and app launching | Core |
+| `PadX.Reader` | Windows capture and slide control, plus cross-platform replay | Input and Actions (Windows target), Input.Processing |
+| `PadX.Actions` | Windows master volume and built-in display brightness controls | Core |
 | `PadX.App` | WPF application lifecycle, settings, tray, and overlays | Core via `IPadXEngine` |
 | `PadX.Core.Tests` | xUnit tests for Core and portable touchpad processing | Core, Input.Processing |
 
@@ -68,3 +68,81 @@ dotnet run --project src/PadX.Reader/PadX.Reader.csproj --framework net10.0 -- r
 ```
 
 The versioned JSON Lines capture includes UTC timestamps, HID device paths and IDs, per-report packet metadata, Base64 HID bytes, and completed contact frames. Replay reads the bytes with the device layout recorded during capture. The native HID parser is only used during Windows capture. Tests use synthetic packets to verify decoding and reassembly. Hardware compatibility requires a Windows capture from an actual device.
+
+## Gesture recognition
+
+Create one `GestureRecognizer` per device and feed it ordered `ContactFrame` instances through `ProcessFrame`. For each new contact, it captures the first containing zone in configuration order and snapshots the effective profile supplied by the caller. The long axis is horizontal for square zones. A slide can continue across zone boundaries and emits signed incremental movement after its initial lock event. A hold emits once on a confirming down frame. A tap requires an explicit release from the same contact ID.
+
+| `GestureThresholds` setting | Default |
+| --- | --- |
+| `TapMaxDuration` | Under 200 ms from landing to release |
+| `TapMaxMovement` | Under 2% straight-line displacement from landing at every sample |
+| `DoubleTapInterval` | Under 300 ms between releases |
+| `DoubleTapMaxDistance` | At most 5% between landings |
+| `HoldDuration` | At least 500 ms from landing |
+| `HoldMaxMovement` | Under 2% from landing at every sample |
+| `SlideMinMovement` | At least 4% along the long axis |
+| `SlideMaxCrossAxisMovement` | Under 2.5% across the axis |
+| `MaxFrameGap` | At most 250 ms between frames during a tracked gesture |
+
+A double tap requires nearby landings in the same zone and binding context. A single tap waits through the double-tap window when the landing profile binds double tap or when no profile is supplied. Call `AdvanceTime` on the frame timeline to release a deferred tap during idle periods.
+
+A second confident finger, a replacement contact ID, missing or invalid input, or a gap while tracking cancels the active gesture. Low-confidence contacts contribute neither motion nor releases. Use `Reset` on disconnection or when starting a new capture session. The replay integration test feeds reconstructed frames to the same recognizer on macOS and Windows.
+
+## Test slide control on Windows
+
+From the repository root, with the .NET 10 SDK:
+
+```powershell
+dotnet run --project src/PadX.Reader/PadX.Reader.csproj --framework net10.0-windows -- control
+```
+
+Or extract the `PadX-Reader-win-x64` CI artifact and run its self-contained executable:
+
+```powershell
+.\PadX.Reader.exe control
+```
+
+1. With the laptop's built-in display active, start at moderate brightness and volume. Land in the leftmost 10% of the touchpad and slide up and down. Check the Windows brightness slider. Repeat on the right edge and check the default playback device's master volume.
+2. Start a slide, add a second finger, and then move the original finger. Adjustments should stop. Lift both fingers and verify that a fresh slide works. Moving a physical mouse, clicking, and scrolling should work normally throughout the test.
+3. Press **Ctrl+C**, then repeat with `control --practice` and with `control --paused`. Practice prints detected bindings without adjusting levels. Paused mode skips recognition and hardware writes.
+4. To check failure handling, try the left edge on a device without supported built-in WMI brightness. The console should report the failure and the right edge should still control an available audio endpoint.
+
+The action worker reads the current level on each slide. Up increases the level and down decreases it. The lock sample starts the slide without changing the level. After lock, each signed movement is divided by the zone’s usable long-axis length (its length minus the 4% pad-travel lock threshold) and multiplied by `sensitivity`. The default of 500 percentage points per usable axis length covers the full range in 20% of that length, about 23% of the pad from touchdown on the default full-height zones. The worker folds queued movement into the latest target while preserving reversals at the limits. On a normal lift it applies the final queued target. Cancellation drops pending movement. An operating-system call already in progress can still finish.
+
+Use `control --config settings.json` to load custom zones and bindings. Action entries accept optional `sensitivity` (positive percentage points per usable zone-axis length), `minimum`, and `maximum` (integer percentages, default 0 and 100). Previously configured sensitivity values now use zone-axis units. For example, a right zone's slide binding can contain:
+
+```json
+{"zone":"right","gesture":"slide","actions":[{"type":"volume","sensitivity":400,"minimum":10,"maximum":90}]}
+```
+
+Live control uses the first touchpad that supplies a frame and the Global profile. Brightness requires a built-in display with readable and writable WMI brightness. PadX matches the WMI monitor instances and picks the supported brightness level nearest to the requested target within the configured limits. The cursor moves normally throughout a slide. The low-level Windows mouse hook lacks a source-device handle, so PadX leaves pointer input alone unless a future integration can reliably identify and suppress touchpad-only movement.
+
+### Diagnose volume or brightness without touchpad input
+
+From the extracted Windows reader folder, run:
+
+```powershell
+.\PadX.Reader.exe level volume
+.\PadX.Reader.exe level volume 50
+.\PadX.Reader.exe level brightness
+.\PadX.Reader.exe level brightness 50
+.\PadX.Reader.exe control
+```
+
+Omit the percentage to read the current level. Choose a target different from the current level for a write test. Volume diagnostics name the default multimedia playback endpoint and show `before`, `requested`, and `after`. Compare that endpoint and its level with Windows Sound settings. If the default output changes during a slide, lift your finger and start a new slide on the new endpoint. Brightness diagnostics show the same three readings and whether the WMI provider supplied a return status.
+
+To compare the brightness write with PowerShell on the laptop, use the same active monitor instance, a zero timeout, and a byte-valued target:
+
+```powershell
+$monitor = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods |
+    Where-Object Active | Select-Object -First 1
+$result = Invoke-CimMethod -InputObject $monitor -MethodName WmiSetBrightness `
+    -Arguments @{ Timeout = [uint32]0; Brightness = [byte]50 }
+$result | Format-List *
+Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness |
+    Where-Object { $_.InstanceName -eq $monitor.InstanceName } |
+    Select-Object InstanceName, CurrentBrightness
+```
+
+PadX accepts an omitted `ReturnValue` when a fresh reading from the same monitor confirms the target. It reports an explicit WMI failure or a target the monitor does not confirm.

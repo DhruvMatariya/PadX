@@ -134,6 +134,37 @@ public sealed class TouchpadReportTests
     }
 
     [Fact]
+    public void RebuiltFramesCanDriveTheGestureRecognizer()
+    {
+        using var log = new StringWriter();
+        var device = new TouchpadDevice("synthetic-test", 0, 0, 0, 0x0D, 0x05, Layout());
+        CaptureLog.Write(log, new CaptureEvent("capture", Captured, Version: CaptureLog.Version));
+        CaptureLog.Write(log, new CaptureEvent("device", Captured, "a", Device: device));
+        WriteReport(0, Report(1, 1, (4, -800, 100, true, true)));
+        WriteReport(20, Report(1, 2, (4, -680, 100, true, true)));
+        WriteReport(40, Report(1, 3, (4, -680, 100, false, true)));
+
+        var recognizer = new GestureRecognizer([new Zone("top", 0, 0, 1, 0.2)]);
+        var gestures = new List<GestureEvent>();
+        CaptureLog.Replay(new StringReader(log.ToString()), entry =>
+        {
+            if (entry.Frame is { } frame)
+                gestures.AddRange(recognizer.ProcessFrame(frame));
+        });
+
+        var slide = Assert.Single(gestures);
+        Assert.Equal(GestureKind.Slide, slide.Gesture);
+        Assert.Equal(GestureDirection.Right, slide.Direction);
+        Assert.Equal("top", slide.ZoneId);
+        Assert.Equal(4, slide.ContactId);
+        Assert.Equal(0.06, slide.Delta, 10);
+        Assert.Equal(Captured.AddMilliseconds(20), slide.EndedAt);
+
+        void WriteReport(int milliseconds, byte[] bytes) => CaptureLog.Write(log, new CaptureEvent("raw",
+            Captured.AddMilliseconds(milliseconds), "a", Report: new RawHidReport(0, 1, bytes.Length, bytes)));
+    }
+
+    [Fact]
     public void ReplayRejectsInvalidCaptureFiles()
     {
         Assert.Throws<InvalidDataException>(() => CaptureLog.Replay(new StringReader(""), _ => { }));

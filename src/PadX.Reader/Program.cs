@@ -17,6 +17,34 @@ try
     }
 
 #if WINDOWS
+    if (args is ["level", _] or ["level", _, _])
+    {
+        var type = args[1];
+        if (type is not ("volume" or "brightness"))
+            throw new ArgumentException("Use level volume or level brightness.");
+
+        int? percent = null;
+        if (args.Length == 3)
+        {
+            if (!int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out var requested) ||
+                requested is < 0 or > 100)
+                throw new ArgumentException("The requested level must be an integer from 0 to 100.");
+            percent = requested;
+        }
+
+        using var control = PadX.Actions.WindowsLevelControls.Open(type, Console.WriteLine);
+        Console.WriteLine($"Current {type}: {control.ReadLevel()}%");
+        if (percent is { } target)
+            control.SetLevel(target);
+        return 0;
+    }
+
+    if (args is ["control", .. var options])
+    {
+        await LiveSlideControl.RunAsync(options, Print);
+        return 0;
+    }
+
     if (args is [] or ["capture"] or ["capture", _])
     {
         var path = Path.GetFullPath(args.Length == 2
@@ -54,7 +82,12 @@ try
     return 2;
 }
 catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-    or ArgumentException or System.ComponentModel.Win32Exception)
+    or ArgumentException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException
+    or InvalidOperationException or NotSupportedException or System.Runtime.InteropServices.COMException
+#if WINDOWS
+    or System.Management.ManagementException
+#endif
+    )
 {
     Console.Error.WriteLine(ex.Message);
     return 1;
@@ -91,6 +124,8 @@ static void PrintUsage()
 {
 #if WINDOWS
     Console.WriteLine("PadX.Reader capture [capture.jsonl]");
+    Console.WriteLine("PadX.Reader level <volume|brightness> [0-100]");
+    Console.WriteLine("PadX.Reader control [--config settings.json] [--practice] [--paused]");
 #endif
     Console.WriteLine("PadX.Reader replay <capture.jsonl>");
 }
