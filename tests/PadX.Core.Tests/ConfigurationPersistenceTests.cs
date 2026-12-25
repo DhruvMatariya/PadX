@@ -100,7 +100,8 @@ public sealed class ConfigurationPersistenceTests
 
         var result = await store.Service.SaveAsync(NamedConfiguration("Replacement"));
 
-        Assert.Equal(ConfigurationStatus.IoFailure, result.Status);
+        // Replacing a directory with a file can report access denied or an I/O error, depending on the OS.
+        Assert.Contains(result.Status, new[] { ConfigurationStatus.IoFailure, ConfigurationStatus.AccessDenied });
         Assert.Equal(store.Storage.BackupPath, Assert.Single(result.Diagnostics).FilePath);
         Assert.Equal(original, await File.ReadAllTextAsync(store.Storage.PrimaryPath));
         Assert.True(Directory.Exists(store.Storage.BackupPath));
