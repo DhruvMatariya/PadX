@@ -8,13 +8,16 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
 {
     private readonly IReaderProcessManager manager;
     private readonly IUiDispatcher dispatcher;
+    private readonly ReaderDiagnosticBuffer diagnostics;
     private bool disposed;
     [ObservableProperty] private ReaderStatus status;
+    [ObservableProperty] private string diagnosticText = "";
 
-    public ReaderControlsViewModel(IReaderProcessManager manager, IUiDispatcher dispatcher)
+    public ReaderControlsViewModel(IReaderProcessManager manager, IUiDispatcher dispatcher, ReaderDiagnosticBuffer diagnostics)
     {
         this.manager = manager;
         this.dispatcher = dispatcher;
+        this.diagnostics = diagnostics;
         status = manager.Status;
         manager.StatusChanged += OnStatus;
     }
@@ -31,6 +34,13 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
 
     [RelayCommand(CanExecute = nameof(CanRestart))]
     private Task RestartAsync() => manager.RestartAsync();
+
+    [RelayCommand]
+    private void RefreshDiagnostics()
+    {
+        var recent = diagnostics.Snapshot();
+        DiagnosticText = recent.Length > 0 ? recent : "No output from the desktop-owned Reader yet.";
+    }
 
     private void OnStatus(object? sender, ReaderStatus ignored) => dispatcher.Post(() =>
     {

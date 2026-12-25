@@ -12,6 +12,8 @@ internal sealed class EndpointVolume : ILevelControl
     private readonly string endpointName;
     private readonly Action<string>? diagnostic;
     private bool disposed;
+    private long? lastWriteLog;
+    private string? pendingWriteLog;
 
     public EndpointVolume(Action<string>? diagnostic)
     {
@@ -25,8 +27,15 @@ internal sealed class EndpointVolume : ILevelControl
                 device.GetId(out endpointId);
                 endpointName = GetEndpointName(device, endpointId);
                 var id = typeof(IEndpointVolume).GUID;
-                device.Activate(in id, 23, 0, out var endpoint);
-                volume = (IEndpointVolume)endpoint;
+                try
+                {
+                    device.Activate(in id, 23, 0, out var endpoint);
+                    volume = (IEndpointVolume)endpoint;
+                }
+                catch (COMException ex)
+                {
+                    throw EndpointError("activate master volume", ex);
+                }
             }
             finally
             {
@@ -45,8 +54,18 @@ internal sealed class EndpointVolume : ILevelControl
         try
         {
             var scalar = ReadScalar();
+            string muted;
+            try
+            {
+                volume.GetMute(out var isMuted);
+                muted = isMuted.ToString();
+            }
+            catch (COMException ex)
+            {
+                muted = $"unknown (0x{ex.HResult:X8})";
+            }
             diagnostic?.Invoke(FormattableString.Invariant(
-                $"Volume [{endpointName}] (default multimedia render): current={scalar:P2}"));
+                $"Volume [{endpointName}] (default multimedia render): current={scalar:P2}, muted={muted}"));
             return ToPercent(scalar);
         }
         catch (COMException ex)
@@ -66,10 +85,19 @@ internal sealed class EndpointVolume : ILevelControl
                 volume.SetMasterVolumeLevelScalar(requested, 0);
 
             var after = ReadScalar();
-            diagnostic?.Invoke(FormattableString.Invariant(
-                $"Volume [{endpointName}]: before={before:P2}, requested={requested:P2}, after={after:P2}"));
-            if (!LevelReadback.ConfirmsVolume(before, requested, after))
-                throw new InvalidOperationException($"Windows did not confirm the requested master volume on '{endpointName}'.");
+            var observed = LevelReadback.ObserveVolume(before, requested, after);
+            if (observed == VolumeReadback.Unchanged)
+            {
+                // Some endpoints apply the setter asynchronously. Let a final slide update settle as well.
+                Thread.Sleep(20);
+                after = ReadScalar();
+                observed = LevelReadback.ObserveVolume(before, requested, after);
+            }
+            LogWrite(before, requested, after, observed);
+            if (observed == VolumeReadback.Unexpected)
+                throw new InvalidOperationException($"Core Audio reported a master-volume change opposite to the requested direction on '{endpointName}'.");
+            // A coarse or delayed endpoint can stay at the current step for several small requests.
+            // The runner keeps accumulating movement and publishes only actual readback changes.
             return new LevelChange(ToPercent(before), ToPercent(after));
         }
         catch (COMException ex)
@@ -80,12 +108,30 @@ internal sealed class EndpointVolume : ILevelControl
 
     private static int ToPercent(float scalar) => (int)Math.Round(scalar * 100, MidpointRounding.AwayFromZero);
 
+    private void LogWrite(float before, float requested, float after, VolumeReadback observed)
+    {
+        var now = Environment.TickCount64;
+        pendingWriteLog = FormattableString.Invariant(
+            $"Volume [{endpointName}]: before={before:P2}, requested={requested:P2}, after={after:P2} ({observed}).");
+        if (observed == VolumeReadback.Unexpected || lastWriteLog is null || now - lastWriteLog.Value >= 250)
+        {
+            diagnostic?.Invoke(pendingWriteLog);
+            pendingWriteLog = null;
+            lastWriteLog = now;
+        }
+    }
+
     public void Dispose()
     {
         if (disposed)
             return;
         disposed = true;
-        try { Marshal.ReleaseComObject(volume); }
+        try
+        {
+            Marshal.ReleaseComObject(volume);
+            if (pendingWriteLog is { } last)
+                diagnostic?.Invoke(last);
+        }
         finally { Marshal.ReleaseComObject(enumerator); }
     }
 
@@ -216,5 +262,11 @@ internal sealed class EndpointVolume : ILevelControl
         void SetMasterVolumeLevelScalar(float scalar, nint context);
         void GetMasterVolumeLevel(out float decibels);
         void GetMasterVolumeLevelScalar(out float scalar);
+        void SetChannelVolumeLevel(uint channel, float decibels, nint context);
+        void SetChannelVolumeLevelScalar(uint channel, float scalar, nint context);
+        void GetChannelVolumeLevel(uint channel, out float decibels);
+        void GetChannelVolumeLevelScalar(uint channel, out float scalar);
+        void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, nint context);
+        void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 }

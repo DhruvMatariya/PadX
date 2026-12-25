@@ -220,6 +220,56 @@ public sealed class ZoneEditorTests
     }
 
     [Fact]
+    public async Task ResetCancelsPointerCaptureAndRebuildsAllZonesFromTheLatestAppliedSnapshot()
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        var original = fixture.Manager.GetCurrent();
+
+        editor.Zones[0].Name = "Discarded name";
+        editor.Zones[0].Enabled = false;
+        Assert.True(editor.BeginPointerEdit(editor.Zones[0], ZoneEdges.Right));
+        editor.UpdatePointerEdit(.05, 0);
+        editor.EndPointerEdit(commit: true);
+        editor.Zones[0].Width = "invalid";
+        Assert.NotEmpty(editor.Errors);
+        editor.SelectedZone = editor.Zones[1];
+        editor.DeleteZoneCommand.Execute(null);
+        editor.AddZoneCommand.Execute(null);
+        Assert.True(editor.BeginPointerEdit(editor.Zones[^1], ZoneEdges.None));
+        editor.UpdatePointerEdit(0, .1);
+        var discardedPointer = 0;
+        editor.PointerEditDiscarded += () => discardedPointer++;
+
+        fixture.Confirmation.Accept = false;
+        Assert.True(editor.ResetDraftCommand.CanExecute(null));
+        editor.ResetDraftCommand.Execute(null);
+        Assert.Equal(0, discardedPointer);
+        Assert.True(editor.IsDirty);
+
+        var external = original with { DefaultProfile = original.DefaultProfile with
+        {
+            Zones = [original.DefaultProfile.Zones[1] with { DisplayName = "Latest", Enabled = false },
+                original.DefaultProfile.Zones[0]]
+        } };
+        Assert.Equal(ConfigurationStatus.Success, fixture.Manager.Apply(external).Status);
+        var applied = fixture.Manager.GetCurrent();
+        fixture.Confirmation.Accept = true;
+        editor.ResetDraftCommand.Execute(null);
+        fixture.Dispatcher.Drain();
+
+        Assert.Equal(1, discardedPointer);
+        Assert.Same(applied, fixture.Manager.GetCurrent());
+        Assert.Equal(applied.DefaultProfile.Zones.ToArray(), editor.Zones.Select(zone => zone.Snapshot()).ToArray());
+        Assert.Same(editor.Zones[0], editor.SelectedZone);
+        Assert.Empty(editor.Errors);
+        Assert.False(editor.IsDirty);
+        Assert.False(editor.HasConflict);
+        Assert.False(editor.ApplyChangesCommand.CanExecute(null));
+        Assert.False(File.Exists(fixture.Storage.PrimaryPath));
+    }
+
+    [Fact]
     public async Task ApplyAndSavePersistOnlyAppliedZonesAndPreserveOtherProfilesAndBindings()
     {
         var config = PadXConfiguration.CreateDefault();

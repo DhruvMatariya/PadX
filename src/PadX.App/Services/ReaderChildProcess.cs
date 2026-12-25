@@ -5,14 +5,16 @@ namespace PadX.App.Services;
 internal sealed class ReaderChildProcess : IReaderChild
 {
     private readonly Process process;
+    private readonly ReaderDiagnosticBuffer diagnostics;
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? lastError;
     public Task Ready => ready.Task;
     public Task<int> Exit { get; }
     public string? LastError => Volatile.Read(ref lastError);
 
-    public ReaderChildProcess(string executable)
+    public ReaderChildProcess(string executable, ReaderDiagnosticBuffer diagnostics)
     {
+        this.diagnostics = diagnostics;
         var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = Path.GetDirectoryName(executable)!,
@@ -24,6 +26,7 @@ internal sealed class ReaderChildProcess : IReaderChild
         };
         start.ArgumentList.Add("desktop-control-v1");
         process = Process.Start(start) ?? throw new InvalidOperationException("Could not launch PadX Reader.");
+        diagnostics.Append("desktop", $"Started Reader PID {process.Id}.");
         Exit = ObserveAsync();
     }
 
@@ -33,10 +36,12 @@ internal sealed class ReaderChildProcess : IReaderChild
         {
             if (line == "PADX-READER/1 READY")
                 ready.TrySetResult();
+            diagnostics.Append("reader", line);
         });
         var errors = DrainAsync(process.StandardError, line =>
         {
             Volatile.Write(ref lastError, line);
+            diagnostics.Append("reader error", line);
             Trace.TraceWarning("PadX.Reader: {0}", line);
         });
         await process.WaitForExitAsync().ConfigureAwait(false);

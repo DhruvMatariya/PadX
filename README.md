@@ -35,6 +35,8 @@ Leave sensitivity blank to inherit from the zone, profile, global settings, or b
 
 **Apply** updates the desktop engine. **Save** writes the applied configuration. Restart Reader from the Dashboard or Gestures & Actions after saving so live gestures use the saved revision.
 
+For a missing volume adjustment, open **Dashboard → Reader diagnostics** and select **Refresh Reader output** after swiping. Check the saved configuration path, the zone and direction selected at slide lock, and the endpoint name and requested versus observed master-volume levels. The overlay uses the observed level. A device may keep its current level for small requests, particularly if it uses coarse steps.
+
 ## Build and test
 
 Install the .NET 10 SDK. From the repository root on Windows, run:

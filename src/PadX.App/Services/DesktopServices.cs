@@ -26,9 +26,11 @@ internal static class DesktopServices
         services.AddSingleton<IPadXEngine>(provider => provider.GetRequiredService<PadXEngine>());
         services.AddSingleton<IPadXConfigurationManager, PadXConfigurationManager>();
         services.AddSingleton<DashboardViewModel>();
-        services.AddSingleton<IReaderProcessManager>(_ => new ReaderProcessManager(
+        services.AddSingleton<ReaderDiagnosticBuffer>();
+        services.AddSingleton<IReaderProcessManager>(provider => new ReaderProcessManager(
             () => ReaderProcessManager.Locate(AppContext.BaseDirectory, File.Exists),
-            path => new ReaderChildProcess(path), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5)));
+            path => new ReaderChildProcess(path, provider.GetRequiredService<ReaderDiagnosticBuffer>()),
+            TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5)));
         services.AddSingleton<ReaderControlsViewModel>();
         services.AddSingleton<IZoneEditorConfirmation, WpfZoneEditorConfirmation>();
         services.AddSingleton<ZoneEditorViewModel>();

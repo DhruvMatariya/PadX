@@ -45,7 +45,9 @@ internal static class LiveSlideControl
                 var mode = practice ? "Practice" : "Control";
                 var profile = gesture.ResolvedBinding?.ProfileId is { } profileId
                     ? $" [{profileId}]" : "";
-                Console.WriteLine($"{mode}{profile}: {gesture.ZoneId} → {action.Type}");
+                Console.WriteLine($"{mode}{profile}: {gesture.ZoneId} {gesture.Direction} → {action.Type} " +
+                    $"(sensitivity {action.Sensitivity?.ToString("G") ?? "default"}, bounds {action.Minimum ?? 0}–{action.Maximum ?? 100}%, " +
+                    $"cursor lock {gesture.ResolvedBinding?.LockCursor.ToString() ?? "V1 policy"}).");
             }
         };
 
@@ -143,6 +145,12 @@ internal static class LiveSlideControl
 
         var startup = await RuntimeConfiguration.LoadAsync(new ConfigurationService(store));
         var result = startup.StoreResult;
+        Console.WriteLine($"V2 configuration: {result.Status} · {store.PrimaryPath}");
+        foreach (var profile in startup.Configuration.ApplicationProfiles.Prepend(startup.Configuration.DefaultProfile))
+            foreach (var zone in profile.Zones)
+                Console.WriteLine($"Configured [{profile.Id}] {zone.Geometry.Id} ({(zone.Enabled && profile.Enabled ? "enabled" : "disabled")}): " +
+                    string.Join(", ", zone.Bindings.Where(binding => binding.Gesture == GestureKind.Slide)
+                        .Select(binding => $"{binding.Direction} → {binding.Action.Type}{(binding.Enabled ? "" : " (disabled)")}")));
         if (result.Status != ConfigurationStatus.NotFound)
         {
             foreach (var diagnostic in result.Diagnostics)

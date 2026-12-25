@@ -109,6 +109,12 @@ public sealed class SlideActionRunner : IAsyncDisposable
         catch (Exception) { /* A diagnostic subscriber cannot stop input. */ }
     }
 
+    internal void ReportUnboundSlide(string profileId, string zoneId, GestureDirection direction, bool disabled)
+    {
+        try { diagnostic?.Invoke($"PadX [{profileId}] {zoneId} {direction}: {(disabled ? "binding is disabled" : "no binding")}."); }
+        catch (Exception) { /* A diagnostic subscriber cannot stop input. */ }
+    }
+
     public void CancelAll(string reason = "engine reset")
     {
         lock (gate)

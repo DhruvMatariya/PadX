@@ -13,7 +13,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     private readonly IPadXConfigurationManager manager;
     private readonly IUiDispatcher dispatcher;
     private readonly IZoneEditorConfirmation confirmation;
-    private readonly ObservableCollection<EditableZone> zones = [];
+    private ObservableCollection<EditableZone> zones = [];
     private PadXConfiguration baseline;
     private PadXConfiguration? pendingSave;
     private EditableZone? selectedZone;
@@ -38,7 +38,8 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         LoadSnapshot(manager.GetCurrent());
     }
 
-    public ReadOnlyObservableCollection<EditableZone> Zones { get; }
+    public ReadOnlyObservableCollection<EditableZone> Zones { get; private set; }
+    public event Action? PointerEditDiscarded;
     private ProfileConfiguration? Profile => baseline.DefaultProfile is { Enabled: true } profile ? profile : null;
     public string ProfileLabel => Profile is { } profile
         ? $"Default profile · {profile.DisplayName}" : "Default profile unavailable";
@@ -66,7 +67,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
 
     private bool CanAdd() => CanEdit && interaction is null;
     private bool CanDelete() => CanAdd() && SelectedZone is not null;
-    private bool CanReset() => !saving && interaction is null && (IsDirty || HasConflict);
+    private bool CanReset() => !saving && (IsDirty || HasConflict || interaction is not null);
     private bool CanApply() => CanAdd() && IsDirty && !HasConflict && Errors.Count == 0;
     private bool CanSave() => !saving && interaction is null && pendingSave is not null && !HasConflict;
 
@@ -110,10 +111,15 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     [RelayCommand(CanExecute = nameof(CanReset))]
     private void ResetDraft()
     {
-        if (!CanReset() || (IsDirty &&
+        if (!CanReset() || ((IsDirty || interaction is not null) &&
             !confirmation.Confirm("Reset draft", "Discard your draft edits and load the active configuration?")))
             return;
 
+        if (interaction is not null)
+        {
+            interaction = null;
+            PointerEditDiscarded?.Invoke();
+        }
         LoadSnapshot(manager.GetCurrent());
         Message = "Draft reset to the active configuration.";
     }
@@ -262,11 +268,14 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
             pendingSave = null;
         foreach (var zone in zones)
             zone.DraftChanged -= DraftChanged;
-        zones.Clear();
-        foreach (var zone in Profile?.Zones ?? [])
-            AddDraftZone(new(zone));
-
-        SelectedZone = zones.FirstOrDefault(zone => zone.Geometry.Id == id) ?? zones.FirstOrDefault();
+        zones = new((Profile?.Zones ?? []).Select(zone => new EditableZone(zone)));
+        foreach (var zone in zones)
+            zone.DraftChanged += DraftChanged;
+        // Publish a complete collection before restoring the selection shared by the map and list.
+        Zones = new(zones);
+        OnPropertyChanged(nameof(Zones));
+        selectedZone = zones.FirstOrDefault(zone => zone.Geometry.Id == id) ?? zones.FirstOrDefault();
+        OnPropertyChanged(nameof(SelectedZone));
         HasConflict = false;
         Refresh();
     }

@@ -75,6 +75,48 @@ public sealed class ConfigurationExecutionTests
         Assert.Equal(new LevelFeedback(type, 60), await hardware.NextFeedback());
     }
 
+    [Theory]
+    [InlineData(GestureDirection.Up, -1, 51, 57, 60)]
+    [InlineData(GestureDirection.Down, 1, 49, 43, 40)]
+    public async Task SavedLeftVolumeBindingKeepsSlidingThroughAnUnchangedHardwareStep(
+        GestureDirection direction, int sign, int firstRequest, int laterRequest, int confirmedLevel)
+    {
+        var directory = Directory.CreateTempSubdirectory("padx-left-volume-");
+        try
+        {
+            var service = new ConfigurationService(new FileConfigurationStorage(directory.FullName));
+            var initial = PadXConfiguration.CreateDefault();
+            var left = initial.DefaultProfile.Zones[0];
+            var volume = new GestureBinding(GestureKind.Slide, new("volume")
+            {
+                Minimum = 10, Maximum = 90, Sensitivity = 480, LockCursor = false
+            }) { Direction = direction };
+            var draft = initial with { DefaultProfile = initial.DefaultProfile with
+            {
+                Zones = [left with { Bindings = [.. left.Bindings, volume] }, initial.DefaultProfile.Zones[1]]
+            } };
+            Assert.Equal(ConfigurationStatus.Success, (await service.SaveAsync(draft)).Status);
+            var loaded = await RuntimeConfiguration.LoadAsync(service);
+            Assert.Equal(ConfigurationStatus.Success, loaded.StoreResult.Status);
+            Assert.Equal(volume, loaded.Configuration.DefaultProfile.Zones[0].Bindings[1]);
+
+            var hardware = new Hardware { VolumeReadback = requested => (int)Math.Round(requested / 10d) * 10 };
+            await using var runner = hardware.CreateRunner();
+            var engine = new PadXEngine(loaded.Configuration, runner);
+            double locked = .5 + .05 * sign;
+            engine.ProcessFrame(Frame(0, .08, .5));
+            engine.ProcessFrame(Frame(20, .08, locked));
+            engine.ProcessFrame(Frame(30, .08, locked + .002 * sign));
+            Assert.Equal(("volume", firstRequest), await hardware.NextWrite());
+            engine.ProcessFrame(Frame(40, .08, locked + .014 * sign));
+            Assert.Equal(("volume", laterRequest), await hardware.NextWrite());
+            Assert.Equal(new LevelFeedback("volume", confirmedLevel), await hardware.NextFeedback());
+            engine.ProcessFrame(Frame(50, .08, locked + .014 * sign, false));
+            Assert.False(hardware.Errors.Reader.TryRead(out _));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task DisabledZonesAreSkippedAndOverlapKeepsTheFirstEnabledZone()
     {
@@ -326,6 +368,7 @@ public sealed class ConfigurationExecutionTests
         private readonly Channel<LevelFeedback> feedback = Channel.CreateUnbounded<LevelFeedback>();
         public Channel<Exception> Errors { get; } = Channel.CreateUnbounded<Exception>();
         public string? Failing { get; init; }
+        public Func<int, int>? VolumeReadback { get; init; }
         public LevelActionRegistry Registry { get; }
 
         public Hardware()
@@ -336,7 +379,7 @@ public sealed class ConfigurationExecutionTests
                     if (type == Failing)
                         throw new InvalidOperationException("Unavailable");
                     writes.Writer.TryWrite((type, percent));
-                }), LockCursorByDefault: true)));
+                }, type == "volume" ? VolumeReadback : null), LockCursorByDefault: true)));
         }
 
         public SlideActionRunner CreateRunner(ICursorLock? cursor = null) =>
@@ -345,7 +388,7 @@ public sealed class ConfigurationExecutionTests
         public Task<LevelFeedback> NextFeedback() => feedback.Reader.ReadAsync().AsTask().WaitAsync(Wait);
     }
 
-    private sealed class FakeLevel(Action<int> write) : ILevelControl
+    private sealed class FakeLevel(Action<int> write, Func<int, int>? readback = null) : ILevelControl
     {
         private int level = 50;
         public int ReadLevel() => level;
@@ -353,8 +396,8 @@ public sealed class ConfigurationExecutionTests
         {
             write(percent);
             var before = level;
-            level = percent;
-            return new(before, percent);
+            level = readback?.Invoke(percent) ?? percent;
+            return new(before, level);
         }
         public void Dispose() { }
     }

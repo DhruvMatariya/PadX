@@ -36,4 +36,18 @@ public sealed class LevelReadbackTests
     {
         Assert.False(LevelReadback.ConfirmsVolume(before, requested, after));
     }
+
+    [Theory]
+    [InlineData(.5, .51, .5, VolumeReadback.Unchanged)]
+    [InlineData(.5, .49, .5, VolumeReadback.Unchanged)]
+    [InlineData(.5, .56, .6, VolumeReadback.Adjusted)]
+    [InlineData(.5, .44, .4, VolumeReadback.Adjusted)]
+    [InlineData(.5, .56, .56, VolumeReadback.Confirmed)]
+    [InlineData(.5, .56, .4, VolumeReadback.Unexpected)]
+    [InlineData(.5, .56, double.NaN, VolumeReadback.Unexpected)]
+    public void QuantizedEndpointReadbackDistinguishesNoMovementFromAnOppositeOrInvalidChange(
+        double before, double requested, double after, VolumeReadback expected)
+    {
+        Assert.Equal(expected, LevelReadback.ObserveVolume(before, requested, after));
+    }
 }

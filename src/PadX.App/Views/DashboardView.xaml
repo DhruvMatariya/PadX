@@ -86,6 +86,17 @@
             </Grid>
         </Border>
 
+        <Expander Header="Reader diagnostics" Foreground="{StaticResource TextBrush}" DataContext="{Binding Reader}"
+                  Margin="0,0,0,14">
+            <StackPanel Margin="0,6,0,0">
+                <Button Content="Refresh Reader output" Command="{Binding RefreshDiagnosticsCommand}"
+                        HorizontalAlignment="Left" Padding="8,4" Margin="0,0,0,6" />
+                <TextBox Style="{StaticResource DarkTextInput}" Text="{Binding DiagnosticText, Mode=OneWay}"
+                         IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="142"
+                         AutomationProperties.Name="Recent Reader diagnostics" />
+            </StackPanel>
+        </Expander>
+
         <UniformGrid Columns="{Binding ActualWidth, ElementName=Dashboard, Converter={StaticResource MetricColumns}}"
                      Margin="0,0,-10,4">
             <Border Style="{StaticResource MetricCard}">
@@ -139,7 +150,7 @@
                     <WrapPanel Margin="0,18,0,0">
                         <TextBlock Text="Inspect a zone" VerticalAlignment="Center" Margin="0,0,10,0"
                                    Style="{StaticResource BodySecondary}" />
-                        <ComboBox Width="210" ItemsSource="{Binding Preview.Zones}"
+                        <ComboBox Style="{StaticResource DarkDropDown}" Width="210" ItemsSource="{Binding Preview.Zones}"
                                   SelectedItem="{Binding Preview.SelectedZone, Mode=TwoWay}"
                                   AutomationProperties.Name="Select a zone to inspect">
                             <ComboBox.ItemTemplate>

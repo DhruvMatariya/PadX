@@ -13,6 +13,7 @@ public partial class TouchpadPreview : UserControl
 
     private const double HandleSize = 12;
     private ZoneEditorViewModel? pointerEditor;
+    private ZoneEditorViewModel? editingContext;
     private Window? owner;
     private Point pointerStart;
     private Size pointerViewport;
@@ -21,6 +22,8 @@ public partial class TouchpadPreview : UserControl
     public TouchpadPreview()
     {
         InitializeComponent();
+        AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(OnPointerReleased), handledEventsToo: true);
+        AddHandler(LostMouseCaptureEvent, new MouseEventHandler(OnPointerCaptureLost), handledEventsToo: true);
         Loaded += (_, _) =>
         {
             if (IsEditable)
@@ -29,6 +32,9 @@ public partial class TouchpadPreview : UserControl
                 owner = Window.GetWindow(this);
                 if (owner is not null)
                     owner.Deactivated += OnWindowDeactivated;
+                editingContext = DataContext as ZoneEditorViewModel;
+                if (editingContext is not null)
+                    editingContext.PointerEditDiscarded += OnPointerEditDiscarded;
             }
         };
         Unloaded += (_, _) =>
@@ -37,6 +43,9 @@ public partial class TouchpadPreview : UserControl
             if (owner is not null)
                 owner.Deactivated -= OnWindowDeactivated;
             owner = null;
+            if (editingContext is not null)
+                editingContext.PointerEditDiscarded -= OnPointerEditDiscarded;
+            editingContext = null;
             FinishPointerEdit(commit: false);
         };
     }
@@ -84,9 +93,8 @@ public partial class TouchpadPreview : UserControl
         e.Handled = true;
     }
 
-    protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
+    private void OnPointerReleased(object sender, MouseButtonEventArgs e)
     {
-        base.OnPreviewMouseLeftButtonUp(e);
         if (pointerEditor is null)
             return;
         if (Map.RenderSize == pointerViewport)
@@ -95,12 +103,13 @@ public partial class TouchpadPreview : UserControl
         e.Handled = true;
     }
 
-    protected override void OnLostMouseCapture(MouseEventArgs e)
+    private void OnPointerCaptureLost(object sender, MouseEventArgs e)
     {
-        base.OnLostMouseCapture(e);
-        if (e.OriginalSource == Map)
+        if (e.OriginalSource == Map && Mouse.Captured != Map)
             FinishPointerEdit(commit: false);
     }
+
+    private void OnPointerEditDiscarded() => FinishPointerEdit(commit: false);
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {

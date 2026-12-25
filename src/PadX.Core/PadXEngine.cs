@@ -195,7 +195,13 @@ public sealed class PadXEngine : IPadXEngine
                 slideBinding = null;
                 if (profile.Zones.TryGetValue(gesture.ZoneId, out var zone))
                 {
-                    try { slideBinding = resolver.Resolve(configuration, profile.Profile, zone, gesture); }
+                    try
+                    {
+                        slideBinding = resolver.Resolve(configuration, profile.Profile, zone, gesture);
+                        if (slideBinding is null)
+                            actions.ReportUnboundSlide(profile.Profile.Id, gesture.ZoneId, gesture.Direction,
+                                zone.FindBinding(GestureKind.Slide, gesture.Direction) is { Enabled: false });
+                    }
                     catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
                     {
                         actions.ReportBindingError(gesture.ZoneId, ex);
