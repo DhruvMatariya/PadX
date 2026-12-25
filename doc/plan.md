@@ -23,7 +23,7 @@ These go beyond what TouchEdge’s store listing highlights. Check other free to
 - NAudio for volume.
 - WMI `WmiMonitorBrightnessMethods` for laptop screens, DDC/CI for external monitors.
 - `SendInput` for shortcuts.
-- System.Text.Json for settings in `%AppData%\EdgePad`.
+- System.Text.Json for versioned settings. The version 2 store uses `%APPDATA%\PadX` on Windows.
 
 No kernel driver is needed. Only Precision Touchpads are supported.
 
@@ -141,6 +141,127 @@ Events may arrive off the UI thread, so the frontend must pass them through the 
 ```
 
 A per-app profile overrides only the bindings it lists. Everything else comes from Global.
+
+### Milestone 5A — Profile-based configuration
+
+The live reader still accepts the version 1 `AppConfig` format above through `control --config`. Milestone 5A introduces a separate version 2 domain for review. See the [JSON Schema](padx-configuration-v2.schema.json) and the [complete example](padx-configuration-v2.example.json), which gives the left brightness action a sensitivity of 400 and the right volume action a sensitivity of 550 with feedback enabled.
+
+```mermaid
+flowchart TD
+    Config[PadXConfiguration] --> Global[GlobalSettings]
+    Config --> Fallback[Default ProfileConfiguration]
+    Config --> Apps[Application ProfileConfiguration list]
+    Apps --> Rules[ApplicationMatchRule list]
+    Fallback --> Zones[ZoneConfiguration list]
+    Apps --> Zones
+    Zones --> Geometry[Zone geometry and ID]
+    Zones --> Bindings[GestureBinding list]
+    Bindings --> Action[ActionConfig and stable action ID]
+    Bindings --> Override[Optional FeedbackConfiguration]
+    Global --> Feedback[Default FeedbackConfiguration]
+```
+
+The default profile must be enabled and unconditional. Each application profile has an ID, an enabled flag, and at least one exact executable basename rule such as `editor.exe`. Rules describe alternatives and compare case-insensitively. Version 2 profiles own their zone lists. The default profile is the fallback when no application profile applies.
+
+Zones use normalized coordinates with `(0, 0)` at the top left and `(1, 1)` at the bottom right. Width and height are positive normalized lengths. Edges are inclusive. When enabled zones overlap or share an edge, the first containing zone in configuration order wins. A directional binding takes precedence over the `none` binding for the same gesture. Slides may use `none` for either direction. Other gestures require `none`. A directional slide must follow the zone's long axis, with square zones treated as horizontal.
+
+Sensitivity is resolved separately for each action in this order:
+
+1. The binding's `action.sensitivity`.
+2. The zone's default for that action.
+3. The profile's default for that action.
+4. The global default for that action.
+5. The built-in default of 500 percentage points per usable zone-axis length.
+
+An omitted or null override inherits. Sensitivity uses the same units as the live version 1 reader. Action settings reuse the existing typed `ActionConfig` for `brightness` and `volume`. Minimum and maximum percentages default to 0 and 100, and `lockCursor` is an optional binding override. Future actions will add stable IDs and explicit typed settings or validation rules.
+
+Global feedback defaults to enabled for 1200 ms at the bottom center in the dark theme. A binding may replace the entire feedback configuration. Omitted fields in a replacement use the feedback model defaults. The supported duration is 100–10000 ms. Optional width and height are 120–1024 and 48–512 device-independent units. When omitted, size is left to the presenter.
+
+`ConfigurationJson.Options` defines strict JSON member and type handling. The JSON Schema checks document shape and field ranges. `ConfigurationValidator.Validate` reports semantic errors with JSON-style property paths, including duplicate IDs, out-of-bounds rectangles, conflicting bindings, inverted limits, and invalid rules. It collects errors without modifying the document. Profile IDs are unique across the document, zone IDs are unique within their profile, and both comparisons are case-insensitive.
+
+Version 2 uses `schemaVersion` to distinguish it from the live version 1 `version` field. Unsupported versions are rejected before semantic validation. A later migration can explicitly map version 1 global zones and profile bindings to versioned profile documents while preserving numeric sensitivity, action IDs, and `w`/`h` geometry. The versioned contract can also be used for later preset import and export.
+
+### Milestone 5B — Configuration persistence
+
+`ConfigurationService` accepts an `IConfigurationStorage`. The default file store resolves the current user's application data directory using .NET and uses `%APPDATA%\PadX\configuration.v2.json` on Windows. Tests and other callers can supply a directory explicitly. The store creates its directory when it needs to, and writes UTF-8 JSON matching the [version 2 schema](padx-configuration-v2.schema.json).
+
+Managed load, save, and recovery operations acquire an exclusive lock file in the store directory. A save validates a complete serialized snapshot, then stages writes into uniquely named temporary files beside their destinations. Each temporary file is flushed to disk and closed before it is moved over the destination. When a valid primary exists, its original bytes become `configuration.v2.json.bak` before the new primary is committed. The first save creates the primary. A later save creates the first backup. The store attempts to remove interrupted staging files it recognizes while it holds the lock. The lock file stays in place so all cooperating instances use the same lock identity.
+
+`LoadAsync` reports missing settings on a fresh store. When the primary is missing or invalid, it validates the backup before restoring it, and keeps an exact archived copy of any damaged primary. Recovery returns a distinct status and file diagnostics. When neither document is usable, `InitializeDefaultAsync` is the explicit recovery operation. It archives damaged originals first, then creates defaults. `CreateDefault` only creates a model. A readable but unsupported schema, including legacy v1, returns a version error and is protected from automatic recovery or replacement.
+
+`ImportAsync` reads and validates a v2 file for review. A separate save applies it to the store. `ExportAsync` creates a new portable JSON file at a separate path and preserves existing files. Load, save, import, and export return statuses with file and JSON-path diagnostics. Cancellation propagates until a write reaches its rename; once that rename completes, the write is committed.
+
+The backup and primary are separate atomic replacements, so an interruption can leave the backup holding the same valid revision as the primary. Durability depends on same-directory rename, flush and lock support on the filesystem. Directory metadata is not flushed separately. The lock coordinates cooperating PadX processes, so external editors should avoid modifying the files during a write. Cleanup of interrupted exports is limited to the active export operation because export folders are user-selected.
+
+The explicit `control --config` path continues to use its version 1 format. A future migration can read v1 explicitly, preserve sensitivity and geometry, validate the converted v2 document, and save it separately while retaining the original.
+
+### Milestone 5C — Configuration-driven gesture execution
+
+The live Windows reader calls the configuration service at startup. It activates a validated primary or recovered backup. If the store is missing, corrupt, inaccessible, or unsupported, it reports the result and runs the default edge profile in memory. Startup leaves existing files in place except when the store can recover a validated backup. Version 1 files still use `control --config <file>`. There is no automatic migration.
+
+The engine uses the v2 default profile's enabled zones in configuration order. The recognizer chooses the zone on landing and keeps it for the contact. Once a slide locks, the resolver matches the initial direction in that zone. A disabled exact match suppresses the generic binding for that direction. A direction reversal feeds a signed delta to the same action. `ApplyConfiguration` queues a validated replacement for the next contact, including its geometry, bindings, and cursor-lock policy. File changes take effect on restart in the reader. `startInPracticeMode` applies at startup, and `--practice` can also enable practice mode for that run.
+
+Windows registers brightness and volume in the level-action registry using stable IDs and explicit device factories. The registry validates typed parameters and can accept a registration-specific validation function. A future level action can add its registration and schema support without changing the recognizer. The action worker retains its existing coalescing, cancellation, and cursor-lock safeguards. It reports verified hardware changes to the overlay with the resolved feedback settings. The overlay uses the configured visibility, duration, placement, size, and theme.
+
+Milestone 5C introduced configuration-driven brightness and volume slides. Other gestures remain available from the recognizer for future actions.
+
+### Milestone 5D — Foreground application profiles
+
+The v2 reader starts a Windows foreground monitor when at least one application profile is enabled. A dedicated message thread subscribes to foreground-window changes and updates a cached executable basename using the window owner's process ID. The touch path checks the cached window and process identity at landing. A missing or mismatched cache entry requests a background refresh and uses the default profile for that contact. Process-image queries run off the input path, and the monitor unsubscribes on shutdown.
+
+Core selects the first enabled application profile in configuration order with any exact, case-insensitive `applicationRules[].processName` match. It uses the default profile when there is no match or the foreground process cannot be confirmed. A matched profile supplies its complete zone and binding layout. A missing or disabled zone or binding leaves that gesture inactive. This v2 rule is separate from the legacy v1 configuration path.
+
+The recognizer requests the selected profile's zone list when a contact lands. The engine retains that configuration and profile through the gesture, including its initial slide direction, resolved action, sensitivity, feedback, and cursor-lock policy. A foreground switch applies on the next landing. Rapid focus changes can briefly use the default while Windows delivers an event and the executable lookup completes. Protected or inaccessible processes and desktops may also use the default. For hosted windows the identity is the owning executable, which can be shared by several applications.
+
+### Milestone 5E — Configuration management API
+
+`IPadXConfigurationManager` is the Core contract for a future editor. The application host creates one `PadXConfigurationManager` with the existing `ConfigurationService` and its live v2 `PadXEngine`. The host should provide foreground detection for that engine even if there are initially zero application profiles, so profiles added later can match. Runtime changes made through the manager raise its event. The console reader keeps its existing startup and v1 command-line paths.
+
+| Operation | Effect |
+| --- | --- |
+| `GetCurrent` | Returns the immutable v2 snapshot for the next contact. Use record `with` expressions and replacement collections to edit any supported setting in a draft. |
+| `Validate` | Returns validation errors with JSON paths for field-level reporting. |
+| `Apply` | Validates and atomically publishes the draft in memory. Invalid drafts keep the previously applied configuration. |
+| `SaveAsync` | Persists the snapshot taken when the save enters its store operation. Uses the existing atomic write and backup policy. |
+| `ReloadAsync` | Loads the active store, including validated backup recovery, and applies it. If a newer runtime edit arrives during reload, the result reports a conflict and keeps that edit. |
+| `ImportAsync` | Reads and validates a selected v2 file for review. The editor can apply the returned draft and save it in separate steps. |
+| `ExportAsync` | Writes the current snapshot and schema version to a new file. Existing destination files are preserved. |
+| `RestoreDefaults` | Applies built-in defaults in memory. A separate save follows the normal store rules. Repairing a damaged store without a valid backup still uses the explicit storage initialization operation described in 5B. |
+
+Apply, reload, and persistence operations return `ConfigurationResult`. Show its status and diagnostics to the user. Each diagnostic has a JSON path, message, and a file path when relevant. An unsuccessful save leaves the applied settings active in memory so the user can review the error and retry. Unsupported schema versions and malformed documents are rejected through the existing v2 parser.
+
+Save and reload share an asynchronous store gate. File I/O runs outside the engine lock, so touch processing and in-memory edits can continue during slow storage operations. The engine publishes each prepared configuration under its existing lock. Contacts that have already landed keep their configuration, profile, zone, binding, sensitivity, feedback, and cursor-lock policy. The next contact uses the latest published configuration. Keep proposed draft collections stable until `Apply` returns.
+
+`ConfigurationChanged` fires after a successful apply, reload, or restore. It carries the applied snapshot and runs outside the engine and store locks. Subscribers can remove themselves with `-=`. Callbacks may run off the UI thread, and concurrent publishers may deliver events out of order. Dispatch a refresh to the UI thread and read `GetCurrent` there to show the latest revision.
+
+A ViewModel can stage a full draft, apply it, and then save if the user requested persistence.
+
+```csharp
+var current = manager.GetCurrent();
+var draft = current with { Global = current.Global with { CursorLock = new(false) } };
+var applied = manager.Apply(draft);
+if (applied.Status == ConfigurationStatus.Success && userRequestedSave)
+{
+    var saved = await manager.SaveAsync(cancellationToken);
+    ShowDiagnostics(saved.Diagnostics);
+}
+else
+{
+    ShowDiagnostics(applied.Diagnostics);
+}
+```
+
+### Milestone 6A — WPF application shell
+
+`PadX.App` keeps presentation in `Views`, observable state in `ViewModels`, application composition and the UI dispatcher in `Services`, sidebar selection in `Navigation`, and shared styles and page templates in `Resources`. The dashboard uses CommunityToolkit.Mvvm. WPF code-behind initializes views, and the application entry point owns startup and shutdown. Core remains platform-independent.
+
+WPF owns the process lifetime. The application builds a Microsoft DI container on its Dispatcher thread and creates one window, one instance of each page ViewModel, one action runner, one V2 engine, and one `IPadXConfigurationManager` for the process. The `IPadXEngine` registration resolves the same engine instance. The container disposes the manager's dashboard subscriber and asynchronously shuts down the runner after the application stops its engine. Constructor dependencies keep the ViewModels independent of service resolution. [Microsoft DI lifetime guidelines](https://learn.microsoft.com/en-us/dotnet/core/extensions/dependency-injection/guidelines)
+
+The sidebar binds its selection to `ShellNavigation.Selected`. WPF data templates map the selected ViewModel to its view. Page ViewModels retain their state when switching destinations. Standard list selection supports Tab and arrow keys. To extend the shell, register a page's ViewModel in `DesktopServices`, add its destination to `ShellNavigation`, and map its view in `PageTemplates.xaml`. Use the shared design resources for new controls.
+
+Startup subscribes to configuration changes before calling `ReloadAsync` through `IPadXConfigurationManager`. The reload runs off the UI thread. The dashboard dispatches presentation updates back to WPF and reads `GetCurrent` at refresh time so an older queued event cannot overwrite a newer snapshot. It reports loaded, recovered, missing, and failed store states. Missing or unreadable configuration leaves the engine's current snapshot available. Dashboard counts describe that snapshot and include disabled profiles and zones. Closing cancels startup work and removes the subscription. [WPF Dispatcher threading model](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/threading-model)
+
+The shell has a read-only dashboard and four placeholder pages. For future configuration editing, inject `IPadXConfigurationManager` and use the draft, validation, apply, and save flow in 5E. Touch input is disconnected in the desktop process, and the console reader still owns capture, foreground detection, and live gesture actions. The app's Windows target provides WPF and is used for publishing. Its portable target compiles the same ViewModels and navigation for tests on macOS and Windows.
 
 ## Initial frontend prompt for Codex
 

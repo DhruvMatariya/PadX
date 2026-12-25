@@ -16,4 +16,8 @@
     <ProjectReference Include="../../src/PadX.Input.Processing/PadX.Input.Processing.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="../../doc/padx-configuration-v2.example.json" Link="padx-configuration-v2.example.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,72 @@
+namespace PadX.Core.Configuration;
+
+/// <summary>Profile-based configuration, separate from the version 1 runtime document.</summary>
+public sealed record PadXConfiguration(
+    int SchemaVersion,
+    GlobalSettings Global,
+    ProfileConfiguration DefaultProfile,
+    IReadOnlyList<ProfileConfiguration> ApplicationProfiles)
+{
+    public const int CurrentSchemaVersion = 2;
+
+    public static PadXConfiguration CreateDefault()
+    {
+        var existing = DefaultSlideConfiguration.Create();
+        var fallback = existing.Profiles.Single();
+        var zones = existing.Zones.Select(zone => new ZoneConfiguration(
+            zone,
+            zone.Id == "left" ? "Left edge" : "Right edge",
+            fallback.Bindings.Where(binding => binding.ZoneId == zone.Id)
+                .Select(binding => new GestureBinding(binding.Gesture, binding.Actions.Single())).ToArray())).ToArray();
+
+        return new(CurrentSchemaVersion, new GlobalSettings
+        {
+            PauseInFullscreen = existing.PauseInFullscreen,
+            CursorLock = existing.CursorLock ?? new()
+        }, new ProfileConfiguration("default", fallback.Name, zones), []);
+    }
+}
+
+public sealed record GlobalSettings
+{
+    public bool PauseInFullscreen { get; init; } = true;
+    public bool StartInPracticeMode { get; init; }
+    public CursorLockSettings CursorLock { get; init; } = new();
+    public SensitivityConfiguration Sensitivity { get; init; } = new();
+    public FeedbackConfiguration Feedback { get; init; } = new();
+}
+
+public sealed record ProfileConfiguration(string Id, string DisplayName, IReadOnlyList<ZoneConfiguration> Zones)
+{
+    public bool Enabled { get; init; } = true;
+    public IReadOnlyList<ApplicationMatchRule> ApplicationRules { get; init; } = [];
+    public SensitivityConfiguration? Sensitivity { get; init; }
+
+    /// <summary>Selects the first enabled zone containing the normalized coordinates, including its boundary.</summary>
+    public ZoneConfiguration? FindLandingZone(double x, double y) =>
+        Zones.FirstOrDefault(zone => zone.Enabled &&
+            x >= zone.Geometry.X && x <= zone.Geometry.X + zone.Geometry.Width &&
+            y >= zone.Geometry.Y && y <= zone.Geometry.Y + zone.Geometry.Height);
+}
+
+/// <summary>Matches an executable basename, case-insensitively, for example editor.exe.</summary>
+public sealed record ApplicationMatchRule(string ProcessName);
+
+public sealed record ZoneConfiguration(Zone Geometry, string DisplayName, IReadOnlyList<GestureBinding> Bindings)
+{
+    public bool Enabled { get; init; } = true;
+    public SensitivityConfiguration? Sensitivity { get; init; }
+
+    /// <summary>Prefers an exact direction before an undirected binding for the same gesture.</summary>
+    public GestureBinding? FindBinding(GestureKind gesture, GestureDirection direction = GestureDirection.None) =>
+        Bindings.FirstOrDefault(binding => binding.Gesture == gesture && binding.Direction == direction) ??
+        Bindings.FirstOrDefault(binding => binding.Gesture == gesture && binding.Direction == GestureDirection.None);
+}
+
+public sealed record GestureBinding(GestureKind Gesture, ActionConfig Action)
+{
+    public bool Enabled { get; init; } = true;
+    /// <summary>None represents either direction for a slide and is required for other gestures.</summary>
+    public GestureDirection Direction { get; init; }
+    public FeedbackConfiguration? Feedback { get; init; }
+}

@@ -1,0 +1,20 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:PadX.App.ViewModels"
+                    xmlns:views="clr-namespace:PadX.App.Views">
+    <DataTemplate DataType="{x:Type vm:DashboardViewModel}">
+        <views:DashboardView />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:ZoneEditorViewModel}">
+        <views:ZoneEditorView />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:GesturesViewModel}">
+        <views:GesturesView />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:ApplicationProfilesViewModel}">
+        <views:ApplicationProfilesView />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
+        <views:SettingsView />
+    </DataTemplate>
+</ResourceDictionary>

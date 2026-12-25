@@ -22,7 +22,8 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
 
         lock (gate)
         {
-            if (disposed || !buffer.Publish(level))
+            if (disposed || !level.Settings.Enabled ||
+                !buffer.Publish(level, TimeSpan.FromMilliseconds(level.Settings.DurationMilliseconds)))
                 return;
 
             if (!started)

@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace PadX.App;
+namespace PadX.App.Views;
 
 public partial class MainWindow : Window
 {

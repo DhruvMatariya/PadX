@@ -2,6 +2,7 @@
 using System.Text.Json;
 using PadX.Actions;
 using PadX.Core;
+using PadX.Core.Configuration;
 using PadX.Input;
 using PadX.Input.Processing;
 using PadX.Reader.Overlay;
@@ -11,26 +12,34 @@ internal static class LiveSlideControl
     public static async Task RunAsync(string[] args, Action<CaptureEvent> print)
     {
         var (path, paused, practice) = ParseArguments(args);
-        var config = path is null ? DefaultSlideConfiguration.Create() : ReadConfig(path);
+        var version1 = path is null ? null : ReadConfig(path);
+        var version2 = path is null ? await LoadVersion2Async() : null;
         await using var cursorLock = new WindowsCursorLock(Console.Error.WriteLine);
         await using var overlay = new LevelOverlayHost(Console.Error.WriteLine);
-        await using var runner = new SlideActionRunner(type => WindowsLevelControls.Open(type, Console.WriteLine),
+        await using var runner = new SlideActionRunner(WindowsLevelControls.CreateRegistry(Console.WriteLine),
             error => Console.Error.WriteLine(error.Message), Console.Error.WriteLine, cursorLock, overlay.Publish);
-        var engine = new PadXEngine(config, runner);
+        await using var foreground = version2?.ApplicationProfiles.Any(profile => profile.Enabled) == true
+            ? new WindowsForegroundApplication(Console.Error.WriteLine) : null;
+        var engine = version1 is not null ? new PadXEngine(version1, runner) : new PadXEngine(version2!, runner, foreground);
+        practice |= version2?.Global.StartInPracticeMode ?? false;
         engine.SetPaused(paused);
         engine.SetPracticeMode(practice);
 
         (DateTimeOffset Start, int Contact, string Zone)? lastSlide = null;
         engine.GestureFired += gesture =>
         {
-            if (gesture.Gesture != GestureKind.Slide || gesture.Binding?.Actions.Count != 1)
+            var action = gesture.ResolvedBinding?.Action ??
+                (gesture.Binding is { Actions.Count: 1 } binding ? binding.Actions[0] : null);
+            if (gesture.Gesture != GestureKind.Slide || action is null)
                 return;
             var key = (gesture.StartedAt, gesture.ContactId, gesture.ZoneId);
             if (lastSlide != key)
             {
                 lastSlide = key;
                 var mode = practice ? "Practice" : "Control";
-                Console.WriteLine($"{mode}: {gesture.ZoneId} → {gesture.Binding.Actions[0].Type}");
+                var profile = gesture.ResolvedBinding?.ProfileId is { } profileId
+                    ? $" [{profileId}]" : "";
+                Console.WriteLine($"{mode}{profile}: {gesture.ZoneId} → {action.Type}");
             }
         };
 
@@ -95,6 +104,29 @@ internal static class LiveSlideControl
             await cursorLock.DisposeAsync();
             await overlay.DisposeAsync();
         }
+    }
+
+    private static async Task<PadXConfiguration> LoadVersion2Async()
+    {
+        FileConfigurationStorage store;
+        try { store = FileConfigurationStorage.ForCurrentUser(); }
+        catch (InvalidOperationException ex)
+        {
+            Console.Error.WriteLine($"Using in-memory defaults: {ex.Message}");
+            return PadXConfiguration.CreateDefault();
+        }
+
+        var startup = await RuntimeConfiguration.LoadAsync(new ConfigurationService(store));
+        var result = startup.StoreResult;
+        if (result.Status != ConfigurationStatus.NotFound)
+        {
+            foreach (var diagnostic in result.Diagnostics)
+                Console.Error.WriteLine($"{diagnostic.FilePath} {diagnostic.JsonPath}: {diagnostic.Message}");
+        }
+
+        if (result.Status is not (ConfigurationStatus.Success or ConfigurationStatus.Recovered))
+            Console.Error.WriteLine($"Using in-memory defaults ({result.Status}). Configuration path: {store.PrimaryPath}");
+        return startup.Configuration;
     }
 
     private static AppConfig ReadConfig(string path)

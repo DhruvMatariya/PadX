@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "global": {
+    "pauseInFullscreen": true,
+    "startInPracticeMode": false,
+    "cursorLock": { "enabled": true },
+    "feedback": { "enabled": true, "durationMilliseconds": 1200, "position": "bottomCenter", "theme": "dark" }
+  },
+  "defaultProfile": {
+    "id": "default",
+    "displayName": "Global",
+    "zones": [
+      {
+        "geometry": { "id": "left", "x": 0, "y": 0, "w": 0.15, "h": 1 },
+        "displayName": "Left edge",
+        "bindings": [{ "gesture": "slide", "action": { "type": "brightness", "sensitivity": 400 } }]
+      },
+      {
+        "geometry": { "id": "right", "x": 0.85, "y": 0, "w": 0.15, "h": 1 },
+        "displayName": "Right edge",
+        "bindings": [{
+          "gesture": "slide",
+          "action": { "type": "volume", "sensitivity": 550, "minimum": 5, "maximum": 100 }
+        }]
+      }
+    ]
+  },
+  "applicationProfiles": []
+}

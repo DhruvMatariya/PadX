@@ -1,3 +1,5 @@
+using PadX.Core.Configuration;
+
 namespace PadX.Core;
 
 /// <summary>Connects one touchpad's frames to gesture recognition and queued slide actions.</summary>
@@ -5,7 +7,13 @@ public sealed class PadXEngine : IPadXEngine
 {
     private readonly object gate = new();
     private readonly SlideActionRunner actions;
+    private readonly GestureBindingResolver resolver;
+    private readonly IForegroundApplicationProvider? foreground;
     private AppConfig config;
+    private Version2Context? requestedContext;
+    private Version2Context? activeContext;
+    private ProfileContext? landingProfile;
+    private ResolvedBinding? slideBinding;
     private GestureRecognizer recognizer;
     private IReadOnlyList<Zone> recognizerZones;
     private bool fingersDown;
@@ -16,9 +24,23 @@ public sealed class PadXEngine : IPadXEngine
     public PadXEngine(AppConfig config, SlideActionRunner actions)
     {
         this.actions = actions ?? throw new ArgumentNullException(nameof(actions));
+        resolver = new(actions.Registry);
         this.config = Snapshot(config);
         recognizerZones = this.config.Zones;
         recognizer = new GestureRecognizer(recognizerZones);
+    }
+
+    public PadXEngine(PadXConfiguration configuration, SlideActionRunner actions,
+        IForegroundApplicationProvider? foreground = null)
+        : this(Version2Context.Create(configuration), actions, foreground) { }
+
+    private PadXEngine(Version2Context context, SlideActionRunner actions, IForegroundApplicationProvider? foreground)
+        : this(context.Default.Projection, actions)
+    {
+        this.foreground = foreground;
+        requestedContext = activeContext = context;
+        landingProfile = context.Default;
+        practice = context.Configuration.Global.StartInPracticeMode;
     }
 
     public event Action<ContactFrame>? FrameReceived;
@@ -37,10 +59,48 @@ public sealed class PadXEngine : IPadXEngine
         _ = new GestureRecognizer(snapshot.Zones);
         lock (gate)
         {
+            if (requestedContext is not null)
+                throw new InvalidOperationException("Use ApplyConfiguration for a version 2 engine.");
             this.config = snapshot;
             if (snapshot.CursorLock?.Enabled == false)
                 actions.ReleaseCursorLock("disabled in settings");
         }
+    }
+
+    /// <summary>Applies validated version 2 settings beginning with the next contact.</summary>
+    public void ApplyConfiguration(PadXConfiguration configuration)
+    {
+        var context = Version2Context.Create(configuration);
+        lock (gate)
+            SetRequestedContext(context);
+    }
+
+    internal PadXConfiguration GetVersion2Configuration()
+    {
+        lock (gate)
+            return requestedContext?.Configuration ??
+                throw new InvalidOperationException("Configuration management requires a version 2 engine.");
+    }
+
+    internal ConfigurationResult ApplyManagedConfiguration(PadXConfiguration configuration, PadXConfiguration? expected)
+    {
+        var context = Version2Context.CreateValidated(configuration);
+        lock (gate)
+        {
+            if (shuttingDown)
+                return new(ConfigurationStatus.Conflict, null, [new("", "$", "The gesture engine has shut down.")]);
+            if (expected is not null && !ReferenceEquals(requestedContext?.Configuration, expected))
+                return new(ConfigurationStatus.Conflict, null,
+                    [new("", "$", "Configuration changed during reload. Review the current settings before retrying.")]);
+            SetRequestedContext(context);
+        }
+        return new(ConfigurationStatus.Success, context.Configuration, []);
+    }
+
+    private void SetRequestedContext(Version2Context context)
+    {
+        requestedContext = context;
+        config = context.Default.Projection;
     }
 
     public void ProcessFrame(ContactFrame? frame, string? process = null)
@@ -48,11 +108,15 @@ public sealed class PadXEngine : IPadXEngine
         IReadOnlyList<GestureEvent> gestures = [];
         lock (gate)
         {
-            if (!fingersDown && !ReferenceEquals(recognizerZones, config.Zones))
+            var useVersion2 = requestedContext is not null && (activeContext is not null || !fingersDown);
+            if (!fingersDown && !useVersion2)
             {
-                if (!recognizerZones.SequenceEqual(config.Zones))
-                    recognizer = new GestureRecognizer(config.Zones);
-                recognizerZones = config.Zones;
+                if (!ReferenceEquals(recognizerZones, config.Zones))
+                {
+                    if (!recognizerZones.SequenceEqual(config.Zones))
+                        recognizer = new GestureRecognizer(config.Zones);
+                    recognizerZones = config.Zones;
+                }
             }
 
             if (frame?.Contacts is { } contacts)
@@ -61,12 +125,16 @@ public sealed class PadXEngine : IPadXEngine
             if (!paused && !shuttingDown)
             {
                 var wasSliding = recognizer.IsSlideActive;
-                gestures = recognizer.ProcessFrame(frame, ResolveProfile(process));
+                gestures = useVersion2
+                    ? recognizer.ProcessFrameWithLandingContext(frame, SelectLandingContext)
+                    : recognizer.ProcessFrame(frame, ResolveProfile(process));
+                if (useVersion2 && activeContext is { } context && landingProfile is { } profile && gestures.Count > 0)
+                    gestures = ResolveGestures(gestures, context.Configuration, profile, wasSliding);
                 if (!practice)
                 {
                     foreach (var gesture in gestures)
                     {
-                        if (gesture.Gesture != GestureKind.Slide)
+                        if (gesture.Gesture != GestureKind.Slide || (useVersion2 && gesture.ResolvedBinding is null))
                             continue;
 
                         if (wasSliding)
@@ -75,12 +143,14 @@ public sealed class PadXEngine : IPadXEngine
                         }
                         else
                         {
-                            var zone = recognizerZones.First(zone => zone.Id == gesture.ZoneId);
+                            var zone = useVersion2
+                                ? landingProfile!.Zones[gesture.ZoneId].Geometry
+                                : recognizerZones.First(zone => zone.Id == gesture.ZoneId);
                             var axisLength = Math.Max(zone.Width, zone.Height);
                             var usableTravel = axisLength > recognizer.SlideLockDistance
                                 ? axisLength - recognizer.SlideLockDistance : axisLength;
                             actions.Submit(gesture, startsSlide: true, usableTravel,
-                                cursorLockEnabled: config.CursorLock?.Enabled ?? true);
+                                cursorLockEnabled: config.CursorLock?.Enabled ?? true, resolved: gesture.ResolvedBinding);
                         }
                     }
 
@@ -89,6 +159,8 @@ public sealed class PadXEngine : IPadXEngine
                     else
                         actions.EndSlide(recognizer.SlideCompleted, recognizer.CancellationReason);
                 }
+                if (!recognizer.IsSlideActive)
+                    slideBinding = null;
             }
         }
 
@@ -96,6 +168,47 @@ public sealed class PadXEngine : IPadXEngine
             FrameReceived?.Invoke(frame);
         foreach (var gesture in gestures)
             GestureFired?.Invoke(gesture);
+    }
+
+    private (IReadOnlyList<Zone> Zones, Profile Profile) SelectLandingContext()
+    {
+        var context = requestedContext!;
+        string? executable = null;
+        try { executable = foreground?.GetForegroundExecutable(); }
+        catch (Exception) { /* Failure to identify an application uses the default profile. */ }
+
+        var profile = ApplicationProfileResolver.Resolve(context.Configuration, executable);
+        activeContext = context;
+        landingProfile = context.Profiles[profile.Id];
+        return (landingProfile.Projection.Zones, landingProfile.RecognitionProfile);
+    }
+
+    private IReadOnlyList<GestureEvent> ResolveGestures(IReadOnlyList<GestureEvent> gestures,
+        PadXConfiguration configuration, ProfileContext profile, bool wasSliding)
+    {
+        var resolved = new GestureEvent[gestures.Count];
+        for (var i = 0; i < gestures.Count; i++)
+        {
+            var gesture = gestures[i];
+            if (gesture.Gesture == GestureKind.Slide && !wasSliding)
+            {
+                slideBinding = null;
+                if (profile.Zones.TryGetValue(gesture.ZoneId, out var zone))
+                {
+                    try { slideBinding = resolver.Resolve(configuration, profile.Profile, zone, gesture); }
+                    catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+                    {
+                        actions.ReportBindingError(gesture.ZoneId, ex);
+                    }
+                }
+            }
+            resolved[i] = gesture with
+            {
+                Binding = null,
+                ResolvedBinding = gesture.Gesture == GestureKind.Slide ? slideBinding : null
+            };
+        }
+        return resolved;
     }
 
     public void SetPaused(bool paused)
@@ -148,6 +261,7 @@ public sealed class PadXEngine : IPadXEngine
     private void ResetRecognition(string reason)
     {
         actions.CancelAll(reason);
+        slideBinding = null;
         recognizer.Reset();
         if (fingersDown)
             recognizer.ProcessFrame(null);
@@ -186,5 +300,64 @@ public sealed class PadXEngine : IPadXEngine
                 }).ToArray())
             }).ToArray())
         };
+    }
+
+    private sealed record Version2Context(PadXConfiguration Configuration, ProfileContext Default,
+        IReadOnlyDictionary<string, ProfileContext> Profiles)
+    {
+        public static Version2Context Create(PadXConfiguration configuration)
+        {
+            var errors = ConfigurationValidator.Validate(configuration);
+            if (errors.Count > 0)
+                throw new ArgumentException(string.Join(" ", errors.Select(error => $"{error.Path}: {error.Message}")),
+                    nameof(configuration));
+
+            return CreateValidated(configuration);
+        }
+
+        public static Version2Context CreateValidated(PadXConfiguration configuration)
+        {
+            var global = configuration.Global;
+            var fallback = ProfileContext.Create(configuration.DefaultProfile, global);
+            var applications = configuration.ApplicationProfiles.Select(profile => ProfileContext.Create(profile, global)).ToArray();
+            var snapshot = configuration with
+            {
+                DefaultProfile = fallback.Profile,
+                ApplicationProfiles = Array.AsReadOnly(applications.Select(context => context.Profile).ToArray())
+            };
+            var profiles = applications.Append(fallback).ToDictionary(context => context.Profile.Id, StringComparer.Ordinal);
+            return new(snapshot, fallback, profiles);
+        }
+    }
+
+    private sealed record ProfileContext(ProfileConfiguration Profile, AppConfig Projection, Profile RecognitionProfile,
+        IReadOnlyDictionary<string, ZoneConfiguration> Zones)
+    {
+        public static ProfileContext Create(ProfileConfiguration profile, GlobalSettings global)
+        {
+            profile = profile with
+            {
+                ApplicationRules = Array.AsReadOnly(profile.ApplicationRules.ToArray()),
+                Zones = Array.AsReadOnly(profile.Zones.Select(zone => zone with
+                {
+                    Bindings = Array.AsReadOnly(zone.Bindings.ToArray())
+                }).ToArray())
+            };
+            var enabled = profile.Zones.Where(zone => zone.Enabled).ToArray();
+            // The recognizer uses the projected profile to keep tap pairing local to a profile.
+            var recognitionBindings = enabled.SelectMany(zone => zone.Bindings.Where(binding => binding.Enabled)
+                .GroupBy(binding => binding.Gesture)
+                .Select(group => new Binding(zone.Geometry.Id, group.Key,
+                    Array.AsReadOnly(group.Select(binding => binding.Action).ToArray())))).ToArray();
+            var projectedProfile = new Profile(profile.DisplayName, null, Array.AsReadOnly(recognitionBindings));
+            var projection = new AppConfig(1, global.PauseInFullscreen,
+                Array.AsReadOnly(enabled.Select(zone => zone.Geometry).ToArray()),
+                Array.AsReadOnly(new[] { projectedProfile }))
+            {
+                CursorLock = global.CursorLock
+            };
+            return new(profile, projection, projectedProfile with { Process = profile.Id },
+                enabled.ToDictionary(zone => zone.Geometry.Id, StringComparer.Ordinal));
+        }
     }
 }

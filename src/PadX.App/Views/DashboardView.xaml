@@ -1,0 +1,62 @@
+<UserControl x:Class="PadX.App.Views.DashboardView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="Dashboard" Style="{StaticResource PageTitle}" />
+        <TextBlock Text="Customize Precision Touchpad gestures for Windows."
+                   Style="{StaticResource BodySecondary}" Margin="0,6,0,26" />
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="Configuration store" Style="{StaticResource BodySecondary}" />
+                <TextBlock Text="{Binding Configuration.Status}" Margin="0,6,0,3"
+                           AutomationProperties.LiveSetting="Polite">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource SectionTitle}">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Configuration.HasError}" Value="True">
+                                    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding Configuration.Detail}" Style="{StaticResource BodySecondary}" />
+            </StackPanel>
+        </Border>
+
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Application profiles" Style="{StaticResource BodySecondary}" />
+                    <TextBlock Text="{Binding Configuration.Summary.ApplicationProfiles, FallbackValue='—'}"
+                               Style="{StaticResource MetricValue}" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Zones in default profile" Style="{StaticResource BodySecondary}" />
+                    <TextBlock Text="{Binding Configuration.Summary.DefaultZones, FallbackValue='—'}"
+                               Style="{StaticResource MetricValue}" />
+                    <TextBlock Text="{Binding Configuration.Summary.DefaultProfile, FallbackValue=''}"
+                               Style="{StaticResource BodySecondary}" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Text="Gesture runtime" Style="{StaticResource BodySecondary}" />
+                <TextBlock Text="Touchpad input disconnected" Style="{StaticResource SectionTitle}" Margin="0,6,0,3" />
+                <TextBlock Text="Live gesture control runs in PadX.Reader."
+                           Style="{StaticResource BodySecondary}" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PadX configuration v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "global", "defaultProfile", "applicationProfiles"],
+  "properties": {
+    "schemaVersion": { "const": 2 },
+    "global": { "$ref": "#/$defs/global" },
+    "defaultProfile": {
+      "$ref": "#/$defs/profile",
+      "properties": {
+        "enabled": { "const": true },
+        "applicationRules": { "maxItems": 0 }
+      }
+    },
+    "applicationProfiles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/profile",
+        "required": ["applicationRules"],
+        "properties": { "applicationRules": { "minItems": 1 } }
+      }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "\\S" },
+    "id": { "type": "string", "pattern": "^\\S(?:.*\\S)?$" },
+    "points": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+    "sensitivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "brightness": { "$ref": "#/$defs/points" },
+        "volume": { "$ref": "#/$defs/points" }
+      }
+    },
+    "optionalSensitivity": { "anyOf": [{ "$ref": "#/$defs/sensitivity" }, { "type": "null" }] },
+    "feedback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "durationMilliseconds": { "type": "integer", "minimum": 100, "maximum": 10000, "default": 1200 },
+        "position": { "enum": ["bottomCenter", "topCenter", "bottomLeft", "bottomRight"], "default": "bottomCenter" },
+        "theme": { "enum": ["dark", "light", "system"], "default": "dark" },
+        "width": { "type": ["integer", "null"], "minimum": 120, "maximum": 1024 },
+        "height": { "type": ["integer", "null"], "minimum": 48, "maximum": 512 }
+      }
+    },
+    "global": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pauseInFullscreen": { "type": "boolean", "default": true },
+        "startInPracticeMode": { "type": "boolean", "default": false },
+        "cursorLock": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "enabled": { "type": "boolean", "default": true } }
+        },
+        "sensitivity": { "$ref": "#/$defs/sensitivity" },
+        "feedback": { "$ref": "#/$defs/feedback" }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["processName"],
+      "properties": {
+        "processName": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[^\\s/\\\\:*?\"<>|\\x00-\\x1F\\x7F][^/\\\\:*?\"<>|\\x00-\\x1F\\x7F]*\\.[eE][xX][eE]$"
+        }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "displayName", "zones"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "displayName": { "$ref": "#/$defs/name" },
+        "enabled": { "type": "boolean", "default": true },
+        "applicationRules": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
+        "zones": { "type": "array", "items": { "$ref": "#/$defs/zone" } },
+        "sensitivity": { "$ref": "#/$defs/optionalSensitivity" }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["geometry", "displayName", "bindings"],
+      "properties": {
+        "geometry": { "$ref": "#/$defs/geometry" },
+        "displayName": { "$ref": "#/$defs/name" },
+        "enabled": { "type": "boolean", "default": true },
+        "bindings": { "type": "array", "items": { "$ref": "#/$defs/binding" } },
+        "sensitivity": { "$ref": "#/$defs/optionalSensitivity" }
+      }
+    },
+    "geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "x", "y", "w", "h"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gesture", "action"],
+      "properties": {
+        "gesture": { "enum": ["tap", "doubleTap", "hold", "slide"] },
+        "enabled": { "type": "boolean", "default": true },
+        "direction": { "enum": ["none", "left", "right", "up", "down"], "default": "none" },
+        "action": { "$ref": "#/$defs/action" },
+        "feedback": { "anyOf": [{ "$ref": "#/$defs/feedback" }, { "type": "null" }] }
+      },
+      "if": { "properties": { "gesture": { "const": "slide" } } },
+      "else": { "properties": { "direction": { "const": "none" } } }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["brightness", "volume"] },
+        "sensitivity": { "$ref": "#/$defs/points" },
+        "minimum": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "maximum": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "lockCursor": { "type": ["boolean", "null"] }
+      }
+    }
+  }
+}

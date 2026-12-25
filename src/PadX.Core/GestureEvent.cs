@@ -1,3 +1,5 @@
+using PadX.Core.Configuration;
+
 namespace PadX.Core;
 
 /// <summary>Notification that the engine recognized a gesture in a zone.</summary>
@@ -26,4 +28,7 @@ public sealed record GestureEvent(string ZoneId, GestureKind Gesture, double Del
 
     /// <summary>The landing profile's binding for this zone and gesture, if any.</summary>
     public Binding? Binding { get; init; }
+
+    /// <summary>The version 2 action pinned when the slide locks.</summary>
+    public ResolvedBinding? ResolvedBinding { get; init; }
 }

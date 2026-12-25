@@ -1,16 +1,16 @@
 using System.Threading.Channels;
+using PadX.Core.Configuration;
 
 namespace PadX.Core;
 
 /// <summary>Queues one configured level action per slide and serializes all hardware access.</summary>
 public sealed class SlideActionRunner : IAsyncDisposable
 {
-    private const double DefaultSensitivity = 500;
     private const int CursorIdleMilliseconds = 250;
     private readonly object gate = new();
     private readonly Channel<Slide> queue = Channel.CreateUnbounded<Slide>(new() { SingleReader = true });
     private readonly HashSet<Slide> outstanding = [];
-    private readonly Func<string, ILevelControl> openControl;
+    internal LevelActionRegistry Registry { get; }
     private readonly Action<Exception> reportError;
     private readonly Task worker;
     private readonly Action<string>? diagnostic;
@@ -21,8 +21,12 @@ public sealed class SlideActionRunner : IAsyncDisposable
 
     public SlideActionRunner(Func<string, ILevelControl> openControl, Action<Exception> reportError,
         Action<string>? diagnostic = null, ICursorLock? cursorLock = null, Action<LevelFeedback>? feedback = null)
+        : this(LevelActionRegistry.ForDefaultActions(openControl), reportError, diagnostic, cursorLock, feedback) { }
+
+    public SlideActionRunner(LevelActionRegistry registry, Action<Exception> reportError,
+        Action<string>? diagnostic = null, ICursorLock? cursorLock = null, Action<LevelFeedback>? feedback = null)
     {
-        this.openControl = openControl ?? throw new ArgumentNullException(nameof(openControl));
+        Registry = registry ?? throw new ArgumentNullException(nameof(registry));
         this.reportError = reportError ?? throw new ArgumentNullException(nameof(reportError));
         this.diagnostic = diagnostic;
         this.cursorLock = cursorLock;
@@ -31,7 +35,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
     }
 
     public void Submit(GestureEvent gesture, bool startsSlide, double usableTravel = 1,
-        bool cursorLockEnabled = true)
+        bool cursorLockEnabled = true, ResolvedBinding? resolved = null)
     {
         if (gesture.Gesture != GestureKind.Slide || !double.IsFinite(gesture.Delta) || gesture.Delta == 0)
             return;
@@ -53,12 +57,12 @@ public sealed class SlideActionRunner : IAsyncDisposable
                 return;
 
             var binding = gesture.Binding;
-            if (binding is null || binding.Gesture != GestureKind.Slide ||
-                binding.ZoneId != gesture.ZoneId || binding.Actions.Count != 1)
+            var config = resolved?.Action ?? (binding is { Gesture: GestureKind.Slide } &&
+                binding.ZoneId == gesture.ZoneId && binding.Actions.Count == 1 ? binding.Actions[0] : null);
+            if (config is null)
                 return;
 
-            var config = binding.Actions[0];
-            var sensitivity = config.Sensitivity ?? DefaultSensitivity;
+            var sensitivity = config.Sensitivity ?? SensitivityConfiguration.BuiltInDefault;
             var minimum = config.Minimum ?? 0;
             var maximum = config.Maximum ?? 100;
             if (!double.IsFinite(sensitivity) || sensitivity <= 0 ||
@@ -66,10 +70,10 @@ public sealed class SlideActionRunner : IAsyncDisposable
                 minimum < 0 || maximum > 100 || minimum > maximum)
                 return;
 
-            var requiresLock = config.LockCursor ??
-                (config.Type is DefaultSlideConfiguration.Volume or DefaultSlideConfiguration.Brightness);
-            var slide = new Slide(key, config.Type, sensitivity, usableTravel, minimum, maximum,
-                cursorLockEnabled && requiresLock ? cursorLock : null, diagnostic);
+            var requiresLock = resolved?.LockCursor ??
+                (cursorLockEnabled && (config.LockCursor ?? Registry.LocksByDefault(config.Type)));
+            var slide = new Slide(key, config, sensitivity, usableTravel, minimum, maximum,
+                requiresLock ? cursorLock : null, diagnostic, resolved?.Feedback ?? LevelFeedback.DefaultSettings);
             active = slide;
             outstanding.Add(slide);
             // The first event contains the displacement used to lock. Start level changes on the next sample.
@@ -97,6 +101,12 @@ public sealed class SlideActionRunner : IAsyncDisposable
     {
         lock (gate)
             active?.ReleaseCursorLock(reason);
+    }
+
+    internal void ReportBindingError(string zoneId, Exception error)
+    {
+        try { reportError(new InvalidOperationException($"PadX binding for '{zoneId}': {error.Message}", error)); }
+        catch (Exception) { /* A diagnostic subscriber cannot stop input. */ }
     }
 
     public void CancelAll(string reason = "engine reset")
@@ -153,7 +163,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
             return;
         }
 
-        using var control = openControl(slide.Type);
+        using var control = Registry.Open(slide.Action);
         if (slide.Cancelled)
             return;
         var written = control.ReadLevel();
@@ -189,9 +199,9 @@ public sealed class SlideActionRunner : IAsyncDisposable
 
             var changeResult = control.SetLevel(next);
             written = next;
-            if (changeResult.After != changeResult.Before && !slide.Cancelled)
+            if (changeResult.After != changeResult.Before && !slide.Cancelled && slide.Feedback.Enabled)
             {
-                try { feedback?.Invoke(new LevelFeedback(slide.Type, changeResult.After)); }
+                try { feedback?.Invoke(new LevelFeedback(slide.Type, changeResult.After) { Settings = slide.Feedback }); }
                 catch (Exception ex)
                 {
                     try { diagnostic?.Invoke($"Level feedback failed: {ex.Message}"); }
@@ -201,8 +211,8 @@ public sealed class SlideActionRunner : IAsyncDisposable
         }
     }
 
-    private sealed class Slide((DateTimeOffset, int, string) key, string type, double sensitivity, double usableTravel,
-        int minimum, int maximum, ICursorLock? cursorLock, Action<string>? diagnostic) : IAction
+    private sealed class Slide((DateTimeOffset, int, string) key, ActionConfig action, double sensitivity, double usableTravel,
+        int minimum, int maximum, ICursorLock? cursorLock, Action<string>? diagnostic, FeedbackConfiguration feedback) : IAction
     {
         private readonly object gate = new();
         private readonly Channel<bool> signals = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
@@ -216,7 +226,9 @@ public sealed class SlideActionRunner : IAsyncDisposable
         private ICursorLockLease? cursorLease;
 
         public (DateTimeOffset, int, string) Key { get; } = key;
-        public string Type { get; } = type;
+        public ActionConfig Action { get; } = action;
+        public string Type => Action.Type;
+        public FeedbackConfiguration Feedback { get; } = feedback;
         public int Minimum { get; } = minimum;
         public int Maximum { get; } = maximum;
         public ChannelReader<bool> Signals => signals.Reader;

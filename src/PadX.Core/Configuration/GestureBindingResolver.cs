@@ -1,0 +1,37 @@
+namespace PadX.Core.Configuration;
+
+/// <summary>The action and settings selected for a gesture using its landing context.</summary>
+public sealed record ResolvedBinding(
+    string ZoneId, GestureKind Gesture, GestureDirection Direction, ActionConfig Action,
+    double Sensitivity, FeedbackConfiguration Feedback, bool LockCursor)
+{
+    public string? ProfileId { get; init; }
+}
+
+public sealed class GestureBindingResolver(LevelActionRegistry registry)
+{
+    public ResolvedBinding? Resolve(PadXConfiguration configuration, ProfileConfiguration profile,
+        ZoneConfiguration landingZone, GestureEvent gesture)
+    {
+        if (!profile.Enabled || !landingZone.Enabled || gesture.ZoneId != landingZone.Geometry.Id ||
+            !profile.Zones.Contains(landingZone) ||
+            gesture.Gesture != GestureKind.Slide ||
+            landingZone.FindBinding(gesture.Gesture, gesture.Direction) is not { Enabled: true } binding)
+            return null;
+
+        var sensitivity = ConfigurationPrecedence.ResolveSensitivity(configuration.Global, profile, landingZone, binding);
+        var action = binding.Action with
+        {
+            Sensitivity = sensitivity,
+            Minimum = binding.Action.Minimum ?? 0,
+            Maximum = binding.Action.Maximum ?? 100
+        };
+        var registration = registry.Resolve(action);
+        return new(landingZone.Geometry.Id, gesture.Gesture, gesture.Direction, action, sensitivity,
+            ConfigurationPrecedence.ResolveFeedback(configuration.Global, binding),
+            configuration.Global.CursorLock.Enabled && (action.LockCursor ?? registration.LockCursorByDefault))
+        {
+            ProfileId = profile.Id
+        };
+    }
+}

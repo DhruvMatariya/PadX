@@ -1,0 +1,37 @@
+using System.Diagnostics;
+using System.Windows.Threading;
+using Microsoft.Extensions.DependencyInjection;
+using PadX.Actions;
+using PadX.App.Navigation;
+using PadX.App.ViewModels;
+using PadX.App.Views;
+using PadX.Core;
+using PadX.Core.Configuration;
+
+namespace PadX.App.Services;
+
+internal static class DesktopServices
+{
+    public static ServiceProvider Build(Dispatcher dispatcher)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IUiDispatcher>(new WpfUiDispatcher(dispatcher));
+        services.AddSingleton<IConfigurationStorage>(_ => FileConfigurationStorage.ForCurrentUser());
+        services.AddSingleton<ConfigurationService>();
+        services.AddSingleton(_ => WindowsLevelControls.CreateRegistry(message => Trace.TraceInformation(message)));
+        services.AddSingleton(provider => new SlideActionRunner(provider.GetRequiredService<LevelActionRegistry>(),
+            error => Trace.TraceError(error.ToString())));
+        services.AddSingleton(provider => new PadXEngine(PadXConfiguration.CreateDefault(),
+            provider.GetRequiredService<SlideActionRunner>()));
+        services.AddSingleton<IPadXEngine>(provider => provider.GetRequiredService<PadXEngine>());
+        services.AddSingleton<IPadXConfigurationManager, PadXConfigurationManager>();
+        services.AddSingleton<DashboardViewModel>();
+        services.AddSingleton<ZoneEditorViewModel>();
+        services.AddSingleton<GesturesViewModel>();
+        services.AddSingleton<ApplicationProfilesViewModel>();
+        services.AddSingleton<SettingsViewModel>();
+        services.AddSingleton<ShellNavigation>();
+        services.AddSingleton(provider => new MainWindow { DataContext = provider.GetRequiredService<ShellNavigation>() });
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+    }
+}

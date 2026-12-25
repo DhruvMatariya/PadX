@@ -1,0 +1,42 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using PadX.App.ViewModels;
+
+namespace PadX.App.Navigation;
+
+internal sealed class NavigationItem(string label, string icon, object page)
+{
+    public string Label { get; } = label;
+    public string Icon { get; } = icon;
+    public object Page { get; } = page;
+}
+
+internal sealed class ShellNavigation : ObservableObject
+{
+    private NavigationItem selected;
+
+    public ShellNavigation(DashboardViewModel dashboard, ZoneEditorViewModel zones, GesturesViewModel gestures,
+        ApplicationProfilesViewModel profiles, SettingsViewModel settings)
+    {
+        Destinations = Array.AsReadOnly<NavigationItem>(
+        [
+            new("Dashboard", "\uE80F", dashboard),
+            new("Zone Editor", "\uE740", zones),
+            new("Gestures & Actions", "\uE7BA", gestures),
+            new("Application Profiles", "\uE716", profiles),
+            new("Settings", "\uE713", settings)
+        ]);
+        selected = Destinations[0];
+    }
+
+    public IReadOnlyList<NavigationItem> Destinations { get; }
+
+    public NavigationItem Selected
+    {
+        get => selected;
+        set
+        {
+            if (Destinations.Contains(value))
+                SetProperty(ref selected, value);
+        }
+    }
+}

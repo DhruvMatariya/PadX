@@ -41,7 +41,15 @@ public sealed class GestureRecognizer
     /// <summary>Processes a frame and returns any gestures recognized in emission order.</summary>
     /// <param name="frame">A complete frame, or null to signal missing input.</param>
     /// <param name="profile">The effective binding context to snapshot if a finger lands on this frame.</param>
-    public IReadOnlyList<GestureEvent> ProcessFrame(ContactFrame? frame, Profile? profile = null)
+    public IReadOnlyList<GestureEvent> ProcessFrame(ContactFrame? frame, Profile? profile = null) =>
+        ProcessFrame(frame, profile, null);
+
+    internal IReadOnlyList<GestureEvent> ProcessFrameWithLandingContext(ContactFrame? frame,
+        Func<(IReadOnlyList<Zone> Zones, Profile Profile)> selectLandingContext) =>
+        ProcessFrame(frame, null, selectLandingContext);
+
+    private IReadOnlyList<GestureEvent> ProcessFrame(ContactFrame? frame, Profile? profile,
+        Func<(IReadOnlyList<Zone> Zones, Profile Profile)>? selectLandingContext)
     {
         SlideCompleted = false;
         CancellationReason = null;
@@ -108,7 +116,8 @@ public sealed class GestureRecognizer
         }
         else if (down is { } landing && !previousDownIds.Contains(landing.Id))
         {
-            Start(landing, now, profile, events);
+            var context = selectLandingContext?.Invoke();
+            Start(landing, now, context?.Profile ?? profile, context?.Zones ?? zones, events);
         }
 
         previousDownIds = downIds;
@@ -141,9 +150,10 @@ public sealed class GestureRecognizer
         lastTimestamp = lastFrameAt = null;
     }
 
-    private void Start(Contact landing, DateTimeOffset now, Profile? profile, List<GestureEvent> events)
+    private void Start(Contact landing, DateTimeOffset now, Profile? profile, IReadOnlyList<Zone> landingZones,
+        List<GestureEvent> events)
     {
-        var zone = zones.FirstOrDefault(zone => landing.X >= zone.X && landing.X <= zone.X + zone.Width &&
+        var zone = landingZones.FirstOrDefault(zone => landing.X >= zone.X && landing.X <= zone.X + zone.Width &&
             landing.Y >= zone.Y && landing.Y <= zone.Y + zone.Height);
         if (zone is null)
         {

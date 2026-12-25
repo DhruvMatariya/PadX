@@ -4,6 +4,8 @@ PadX is a Windows Precision Touchpad gesture customization app built with C#, .N
 
 The [architecture plan](doc/plan.md) describes the intended features and implementation milestones.
 
+On Windows, `control` loads v2 profiles from `%APPDATA%\PadX\configuration.v2.json`. If the store is missing or unusable, the reader reports the path and uses its built-in edge controls in memory. `control --config settings.json` remains the explicit version 1 path. [Configuration execution and startup](doc/plan.md#milestone-5c--configuration-driven-gesture-execution)
+
 ## Projects
 
 | Project | Responsibility | References |
@@ -13,10 +15,11 @@ The [architecture plan](doc/plan.md) describes the intended features and impleme
 | `PadX.Input.Processing` | Portable report validation, frame reassembly, and capture replay | Core |
 | `PadX.Reader` | Windows capture and slide control, plus cross-platform replay | Input and Actions (Windows target), Input.Processing |
 | `PadX.Actions` | Windows master volume and built-in display brightness controls | Core |
-| `PadX.App` | WPF application lifecycle, settings, tray, and overlays | Core via `IPadXEngine` |
+| `PadX.App` | WPF shell, navigation, and read-only configuration dashboard | Core and Windows Actions |
 | `PadX.Core.Tests` | xUnit tests for Core and portable touchpad processing | Core, Input.Processing |
+| `PadX.App.Tests` | xUnit tests for desktop navigation and presentation state | App's portable target |
 
-The shell uses a temporary in-memory implementation of `IPadXEngine`. The settings model matches the plan's JSON structure, with action descriptors kept separate from executable `IAction` implementations.
+The desktop shell uses the V2 configuration manager and a single engine. The dashboard shows the configuration-store status, total application profiles, and zones in the default profile. Zone Editor, Gestures & Actions, Application Profiles, and Settings are navigable placeholders. Live touchpad capture and gesture control run in the console reader. [Desktop architecture](doc/plan.md#milestone-6a--wpf-application-shell)
 
 ## Build and test
 
@@ -31,13 +34,13 @@ dotnet test PadX.sln --configuration Release --no-build
 Run the shell on Windows:
 
 ```sh
-dotnet run --project src/PadX.App/PadX.App.csproj
+dotnet run --project src/PadX.App/PadX.App.csproj --framework net10.0-windows
 ```
 
 Run the platform-independent tests on Windows or macOS:
 
 ```sh
-dotnet test tests/PadX.Core.Tests/PadX.Core.Tests.csproj
+dotnet test PadX.sln
 ```
 
 [Windows CI](.github/workflows/ci.yml) builds and tests the solution on `windows-latest`. The `PadX-win-x64` artifact downloads as a ZIP containing the self-contained app. Extract the ZIP on Windows and open `PadX.App.exe`.
@@ -110,17 +113,31 @@ Or extract the `PadX-Reader-win-x64` CI artifact and run its self-contained exec
 
 The action worker reads the current level on each slide. Up increases the level and down decreases it. The lock sample starts the slide without changing the level. After lock, each signed movement is divided by the zone’s usable long-axis length (its length minus the 4% pad-travel lock threshold) and multiplied by `sensitivity`. The default of 500 percentage points per usable axis length covers the full range in 20% of that length, about 23% of the pad from touchdown on the default full-height zones. The worker folds queued movement into the latest target while preserving reversals at the limits. On a normal lift it applies the final queued target. Cancellation drops pending movement. An operating-system call already in progress can still finish.
 
-Use `control --config settings.json` to load custom zones and bindings. Action entries accept optional `sensitivity` (positive percentage points per usable zone-axis length), `minimum`, and `maximum` (integer percentages, default 0 and 100). Previously configured sensitivity values now use zone-axis units. For example, a right zone's slide binding can contain:
+For version 2, use the [configuration example](doc/padx-configuration-v2.example.json) as a starting point for `%APPDATA%\PadX\configuration.v2.json`, then restart `control`. A directional slide chooses its action once at lock, and a reversal adjusts that same action. Feedback uses the binding's settings when supplied. An explicitly disabled directional binding suppresses the generic slide binding for that direction.
+
+Use `control --config settings.json` to load a version 1 file. Action entries accept optional `sensitivity` (positive percentage points per usable zone-axis length), `minimum`, and `maximum` (integer percentages, default 0 and 100). For example, a version 1 right zone's slide binding can contain:
 
 ```json
 {"zone":"right","gesture":"slide","actions":[{"type":"volume","sensitivity":400,"minimum":10,"maximum":90}]}
 ```
 
-Live control uses the first touchpad that supplies a frame and the Global profile. Brightness requires a built-in display with readable and writable WMI brightness. PadX matches the WMI monitor instances and picks the supported brightness level nearest to the requested target within the configured limits.
+Live control uses the first touchpad that supplies a frame. Brightness requires a built-in display with readable and writable WMI brightness. PadX matches the WMI monitor instances and picks the supported brightness level nearest to the requested target within the configured limits.
+
+### Application profiles
+
+Add application profiles to the v2 file with their own zones and `applicationRules`, for example `[{ "processName": "editor.exe" }]`. PadX compares the foreground executable's basename case-insensitively. The first enabled profile with a matching rule wins. The default profile applies when the app is unknown, inaccessible, or still being looked up. Missing or disabled bindings in a matched profile leave the gesture inactive.
+
+Profile selection happens at finger landing. If focus changes during a swipe, lift and start another swipe for the new app. The console prints the selected v2 profile ID when a bound slide locks. Windows can report a shared host executable for hosted windows, so several such windows may match the same rule. [Foreground detection architecture](doc/plan.md#milestone-5d--foreground-application-profiles)
 
 The default zones cover `x = 0–0.15` and `x = 0.85–1` across the full height of the touchpad. A slide keeps its landing zone after crossing an inner boundary, subject to the existing sideways-movement limit. `control --config settings.json` can still load custom rectangles. If custom zones overlap, the first containing zone in configuration order wins.
 
 The WPF card is topmost, click-through, and non-activating. Volume uses a blue speaker indicator and brightness uses an amber sun indicator. The reader reuses one window, combines updates that arrive before it can redraw, and positions the card relative to the primary display’s work area. Test with a second monitor and a resolution change, and confirm that typing focus and clicks through the card stay with the app underneath. The card requires a confirmed level change. Practice mode, failed writes, and updates discarded on cancellation do not show a card.
+
+### Configuration management API
+
+A future editor can use `IPadXConfigurationManager` in Core to read a v2 snapshot, edit a draft, validate fields by JSON path, and apply the draft for the next contact. Save persists the current snapshot separately. Reload reads the active store and applies a validated configuration, including a recovered backup. Import validates a chosen file for review. Export writes the current snapshot to a new file. Restore Defaults applies the built-in settings in memory.
+
+The change event carries a complete snapshot after a successful runtime update. A WPF subscriber should dispatch its refresh to the UI thread and unsubscribe when it closes. Concurrent edits publish complete snapshots, and the touch engine keeps the settings selected at landing throughout each gesture. [API semantics and ViewModel example](doc/plan.md#milestone-5e--configuration-management-api)
 
 ### Cursor lock during slides
 
