@@ -396,15 +396,17 @@ public sealed class SlideActionTests
             public IReadOnlyList<int>? SupportedLevels => hardware.SupportedLevels;
             public int ReadLevel() => hardware.levels.GetValueOrDefault(type, hardware.InitialLevel);
 
-            public void SetLevel(int percent)
+            public LevelChange SetLevel(int percent)
             {
                 if (type == hardware.FailType)
                     throw new InvalidOperationException("Test device unavailable.");
+                var before = ReadLevel();
                 if (hardware.PersistLevels)
                     hardware.levels[type] = percent;
                 hardware.writes.Writer.TryWrite((type, percent));
                 if (Interlocked.Increment(ref hardware.setCalls) == 1)
                     hardware.BlockFirstWrite?.Wait(Timeout);
+                return new LevelChange(before, percent);
             }
 
             public void Dispose() { }

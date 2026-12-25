@@ -103,8 +103,8 @@ Or extract the `PadX-Reader-win-x64` CI artifact and run its self-contained exec
 .\PadX.Reader.exe control
 ```
 
-1. With the laptop's built-in display active, start at moderate brightness and volume. Land in the leftmost 10% of the touchpad and slide up and down. Check the Windows brightness slider. Repeat on the right edge and check the default playback device's master volume.
-2. Start a slide, add a second finger, and then move the original finger. Adjustments should stop. Lift both fingers and verify that a fresh slide works. Moving a physical mouse, clicking, and scrolling should work normally throughout the test.
+1. With the laptop's built-in display active, start at moderate brightness and volume. Land in the leftmost 15% of the touchpad and slide up and down. Repeat in the rightmost 15%. The feedback card should show the hardware-confirmed brightness or volume near the bottom of the primary screen and hide about 1.2 seconds after the last change.
+2. Start a slide, add a second finger, and then move the original finger. Adjustments should stop and the pointer should move again. Lift both fingers and verify that a fresh slide works.
 3. Press **Ctrl+C**, then repeat with `control --practice` and with `control --paused`. Practice prints detected bindings without adjusting levels. Paused mode skips recognition and hardware writes.
 4. To check failure handling, try the left edge on a device without supported built-in WMI brightness. The console should report the failure and the right edge should still control an available audio endpoint.
 
@@ -116,7 +116,21 @@ Use `control --config settings.json` to load custom zones and bindings. Action e
 {"zone":"right","gesture":"slide","actions":[{"type":"volume","sensitivity":400,"minimum":10,"maximum":90}]}
 ```
 
-Live control uses the first touchpad that supplies a frame and the Global profile. Brightness requires a built-in display with readable and writable WMI brightness. PadX matches the WMI monitor instances and picks the supported brightness level nearest to the requested target within the configured limits. The cursor moves normally throughout a slide. The low-level Windows mouse hook lacks a source-device handle, so PadX leaves pointer input alone unless a future integration can reliably identify and suppress touchpad-only movement.
+Live control uses the first touchpad that supplies a frame and the Global profile. Brightness requires a built-in display with readable and writable WMI brightness. PadX matches the WMI monitor instances and picks the supported brightness level nearest to the requested target within the configured limits.
+
+The default zones cover `x = 0–0.15` and `x = 0.85–1` across the full height of the touchpad. A slide keeps its landing zone after crossing an inner boundary, subject to the existing sideways-movement limit. `control --config settings.json` can still load custom rectangles. If custom zones overlap, the first containing zone in configuration order wins.
+
+The WPF card is topmost, click-through, and non-activating. Volume uses a blue speaker indicator and brightness uses an amber sun indicator. The reader reuses one window, combines updates that arrive before it can redraw, and positions the card relative to the primary display’s work area. Test with a second monitor and a resolution change, and confirm that typing focus and clicks through the card stay with the app underneath. The card requires a confirmed level change. Practice mode, failed writes, and updates discarded on cancellation do not show a card.
+
+### Cursor lock during slides
+
+This test build enables cursor lock by default. After a slide crosses the normal lock threshold and its brightness or volume control opens, PadX attempts to suppress mouse movement on the current Windows desktop. This includes a physical mouse. Buttons, clicks, wheel events, and keyboard input continue to work. The reader reports whether the lock was acquired or the hook failed. The brightness or volume slide can continue if hook installation fails.
+
+PadX releases the lock on lift, cancellation, input errors, pause, practice mode, action failure, reset, or shutdown. A missing input heartbeat releases it after 250 ms. A five-second cap releases it even if a device continues sending down frames. After either timeout, lift and start a fresh slide to acquire another lock. Press **Ctrl+C** to stop. Windows can silently remove a low-level hook, which restores movement immediately and may leave PadX without a corresponding Windows notification.
+
+Add `"cursorLock": { "enabled": false }` at the root of a version 1 settings file and run `control --config settings.json` to disable cursor lock. With the global option enabled, add `"lockCursor": false` to an individual action entry to opt its binding out. Capture, replay, and direct level diagnostics run without a mouse hook.
+
+On the laptop, verify the pointer still moves before the slide locks and returns on lift. During the lock, try an external mouse, its buttons and wheel, and a keyboard command. Repeat with a second finger, practice mode, and Ctrl+C during a slide. Hold a locked slide for five seconds to check the safety cap, then lift and verify a fresh slide can lock again.
 
 ### Diagnose volume or brightness without touchpad input
 

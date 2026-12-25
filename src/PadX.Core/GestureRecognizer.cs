@@ -16,6 +16,7 @@ public sealed class GestureRecognizer
     internal bool IsSlideActive => active?.Phase == Phase.SlideLocked;
     internal bool SlideCompleted { get; private set; }
     internal double SlideLockDistance => thresholds.SlideMinMovement;
+    internal string? CancellationReason { get; private set; }
 
     public GestureRecognizer(IEnumerable<Zone> zones, GestureThresholds? thresholds = null)
     {
@@ -43,6 +44,7 @@ public sealed class GestureRecognizer
     public IReadOnlyList<GestureEvent> ProcessFrame(ContactFrame? frame, Profile? profile = null)
     {
         SlideCompleted = false;
+        CancellationReason = null;
         if (frame?.Contacts is null || frame.Timestamp < lastTimestamp)
         {
             LoseInput();
@@ -80,7 +82,10 @@ public sealed class GestureRecognizer
         var now = frame.Timestamp;
         ExpireTap(now, events);
         if (active is not null && now - lastFrameAt > thresholds.MaxFrameGap)
+        {
+            CancellationReason = "stale input";
             Cancel(events, down is not null);
+        }
         lastTimestamp = lastFrameAt = now;
 
         if (waitForRelease)
@@ -89,6 +94,7 @@ public sealed class GestureRecognizer
         }
         else if (downCount > 1)
         {
+            CancellationReason ??= "second finger";
             Cancel(events, fingersStillDown: true);
         }
         else if (active is { } tracking)
@@ -259,6 +265,7 @@ public sealed class GestureRecognizer
 
     private void LoseInput()
     {
+        CancellationReason = "missing, malformed, or out-of-order input";
         active = null;
         pendingTap = null;
         waitForRelease = true;

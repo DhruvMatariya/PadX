@@ -11,6 +11,7 @@ public sealed class PadXEngine : IPadXEngine
     private bool fingersDown;
     private bool paused;
     private bool practice;
+    private bool shuttingDown;
 
     public PadXEngine(AppConfig config, SlideActionRunner actions)
     {
@@ -35,7 +36,11 @@ public sealed class PadXEngine : IPadXEngine
         // Validate replacement zones now, even if they must wait for the current contact to lift.
         _ = new GestureRecognizer(snapshot.Zones);
         lock (gate)
+        {
             this.config = snapshot;
+            if (snapshot.CursorLock?.Enabled == false)
+                actions.ReleaseCursorLock("disabled in settings");
+        }
     }
 
     public void ProcessFrame(ContactFrame? frame, string? process = null)
@@ -53,7 +58,7 @@ public sealed class PadXEngine : IPadXEngine
             if (frame?.Contacts is { } contacts)
                 fingersDown = contacts.Any(contact => contact.IsTipDown);
 
-            if (!paused)
+            if (!paused && !shuttingDown)
             {
                 var wasSliding = recognizer.IsSlideActive;
                 gestures = recognizer.ProcessFrame(frame, ResolveProfile(process));
@@ -74,12 +79,15 @@ public sealed class PadXEngine : IPadXEngine
                             var axisLength = Math.Max(zone.Width, zone.Height);
                             var usableTravel = axisLength > recognizer.SlideLockDistance
                                 ? axisLength - recognizer.SlideLockDistance : axisLength;
-                            actions.Submit(gesture, startsSlide: true, usableTravel);
+                            actions.Submit(gesture, startsSlide: true, usableTravel,
+                                cursorLockEnabled: config.CursorLock?.Enabled ?? true);
                         }
                     }
 
-                    if (!recognizer.IsSlideActive)
-                        actions.EndSlide(recognizer.SlideCompleted);
+                    if (recognizer.IsSlideActive)
+                        actions.RefreshCursorLock();
+                    else
+                        actions.EndSlide(recognizer.SlideCompleted, recognizer.CancellationReason);
                 }
             }
         }
@@ -97,7 +105,7 @@ public sealed class PadXEngine : IPadXEngine
             if (this.paused == paused)
                 return;
             this.paused = paused;
-            ResetRecognition();
+            ResetRecognition(paused ? "paused" : "resumed");
         }
     }
 
@@ -108,7 +116,7 @@ public sealed class PadXEngine : IPadXEngine
             if (practice == on)
                 return;
             practice = on;
-            ResetRecognition();
+            ResetRecognition(on ? "practice mode" : "practice mode ended");
         }
     }
 
@@ -117,13 +125,29 @@ public sealed class PadXEngine : IPadXEngine
         lock (gate)
         {
             fingersDown = false;
-            ResetRecognition();
+            ResetRecognition("engine reset");
         }
     }
 
-    private void ResetRecognition()
+    /// <summary>Releases the active cursor lock when input was discarded before a frame could be delivered.</summary>
+    public void ReportInputFault()
     {
-        actions.CancelAll();
+        lock (gate)
+            actions.ReleaseCursorLock("malformed or incomplete input report");
+    }
+
+    public void Shutdown()
+    {
+        lock (gate)
+        {
+            shuttingDown = true;
+            ResetRecognition("shutdown");
+        }
+    }
+
+    private void ResetRecognition(string reason)
+    {
+        actions.CancelAll(reason);
         recognizer.Reset();
         if (fingersDown)
             recognizer.ProcessFrame(null);

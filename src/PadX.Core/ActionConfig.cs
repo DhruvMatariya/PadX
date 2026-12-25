@@ -14,4 +14,8 @@ public sealed record ActionConfig(string Type)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Maximum { get; init; }
+
+    /// <summary>Overrides the default cursor-lock policy for this binding when globally enabled.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LockCursor { get; init; }
 }

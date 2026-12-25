@@ -47,7 +47,7 @@ internal sealed class EndpointVolume : ILevelControl
             var scalar = ReadScalar();
             diagnostic?.Invoke(FormattableString.Invariant(
                 $"Volume [{endpointName}] (default multimedia render): current={scalar:P2}"));
-            return (int)Math.Round(scalar * 100, MidpointRounding.AwayFromZero);
+            return ToPercent(scalar);
         }
         catch (COMException ex)
         {
@@ -55,7 +55,7 @@ internal sealed class EndpointVolume : ILevelControl
         }
     }
 
-    public void SetLevel(int percent)
+    public LevelChange SetLevel(int percent)
     {
         try
         {
@@ -70,12 +70,15 @@ internal sealed class EndpointVolume : ILevelControl
                 $"Volume [{endpointName}]: before={before:P2}, requested={requested:P2}, after={after:P2}"));
             if (!LevelReadback.ConfirmsVolume(before, requested, after))
                 throw new InvalidOperationException($"Windows did not confirm the requested master volume on '{endpointName}'.");
+            return new LevelChange(ToPercent(before), ToPercent(after));
         }
         catch (COMException ex)
         {
             throw EndpointError("set or verify master volume", ex);
         }
     }
+
+    private static int ToPercent(float scalar) => (int)Math.Round(scalar * 100, MidpointRounding.AwayFromZero);
 
     public void Dispose()
     {

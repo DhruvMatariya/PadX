@@ -29,7 +29,7 @@ No kernel driver is needed. Only Precision Touchpads are supported.
 
 ## Architecture
 
-Data flows one way: **Input → Recognizer → Profile resolver → Action runner → Overlay**.
+Data flows one way: **Input → Recognizer → Profile resolver → Action runner → Overlay**. The level controllers return hardware readings from before and after a verified write. The action runner publishes changed readings to a portable feedback buffer. On Windows, the live reader hosts one topmost, click-through WPF card on its own dispatcher and hides it 1.2 seconds after the latest change.
 
 | Project | Responsibility |
 | --- | --- |
@@ -46,6 +46,8 @@ Core types:
 - `Profile`: process name and bindings, with a default fallback.
 - `IAction`: `Execute(delta)`.
 
+The default brightness and volume zones occupy the outer 15% of the pad on each side and retain a full-height vertical axis. Zones are configurable. Overlapping custom rectangles use configuration order to choose the landing zone.
+
 ## Gesture rules
 
 1. A gesture starts only if the finger first lands inside a zone.
@@ -59,7 +61,7 @@ Make every number a setting and tune it on real hardware.
 
 ## Known traps
 
-- **The cursor still moves.** Raw Input only observes. Use a `WH_MOUSE_LL` hook to swallow movement while a slide is active, and keep the hook callback very fast. Test this early, since event order between the two can vary.
+- **Cursor lock during slides.** Raw Input delivers contact frames independently of the Windows mouse hook. The action runner requests a temporary `WH_MOUSE_LL` hook after a slide locks and its brightness or volume control opens. The hook filters movement from every mouse on the current desktop. Clicks, buttons, wheel events, and keyboard input pass through. The hook runs on its own Windows message thread with a 250 ms input heartbeat and a five-second maximum lease. It releases on lift, cancellation, input or action failure, pause, practice mode, reset, or shutdown. The test build enables it by default. `cursorLock.enabled` turns it off globally, and a binding can opt out with `lockCursor`. Test event ordering and pointer recovery on real hardware.
 - **Clicks still happen.** A top-edge tap may also click whatever is under the cursor. Suppress that click, or default to double tap.
 - **Multi-report frames.** Some touchpads split one frame across several reports. Reassemble using the contact count.
 - **Admin windows.** `SendInput` from a normal process cannot control elevated apps. Document this rather than running as admin.

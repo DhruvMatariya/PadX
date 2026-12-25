@@ -5,5 +5,8 @@ public interface ILevelControl : IDisposable
 {
     IReadOnlyList<int>? SupportedLevels => null;
     int ReadLevel();
-    void SetLevel(int percent);
+    LevelChange SetLevel(int percent);
 }
+
+/// <summary>Hardware readings taken before and after a successful write, in whole percentages.</summary>
+public readonly record struct LevelChange(int Before, int After);

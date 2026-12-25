@@ -57,7 +57,7 @@ internal sealed class LaptopBrightness : ILevelControl
             ? percent : throw new InvalidOperationException($"WMI did not report a valid brightness for '{instance}'.");
     }
 
-    public void SetLevel(int percent)
+    public LevelChange SetLevel(int percent)
     {
         var requested = Math.Clamp(percent, 0, 100);
         var before = ReadLevel();
@@ -88,6 +88,7 @@ internal sealed class LaptopBrightness : ILevelControl
         diagnostic?.Invoke($"Brightness [{instance}]: before={before}%, requested={requested}%, after={after}% ({status}).");
         if (after != requested)
             throw new InvalidOperationException($"WMI did not confirm {requested}% brightness on '{instance}'. Last reading was {after}% ({status}).");
+        return new LevelChange(before, after);
     }
 
     public void Dispose()

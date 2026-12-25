@@ -7,6 +7,30 @@ namespace PadX.Core.Tests;
 public sealed class AppConfigTests
 {
     [Fact]
+    public void CursorLockSettingsCanOptOutGloballyOrPerBinding()
+    {
+        const string settings = """
+            {
+              "version": 1,
+              "pauseInFullscreen": true,
+              "cursorLock": { "enabled": false },
+              "zones": [],
+              "profiles": [{ "name": "Global", "process": null, "bindings": [
+                { "zone": "right", "gesture": "slide", "actions": [{ "type": "volume", "lockCursor": false }] }
+              ] }]
+            }
+            """;
+
+        var config = JsonSerializer.Deserialize<AppConfig>(settings, JsonSerializerOptions.Web);
+        Assert.NotNull(config);
+        Assert.False(config.CursorLock?.Enabled);
+        Assert.False(Assert.Single(Assert.Single(Assert.Single(config.Profiles).Bindings).Actions).LockCursor);
+        using var expected = JsonDocument.Parse(settings);
+        Assert.True(JsonElement.DeepEquals(expected.RootElement,
+            JsonSerializer.SerializeToElement(config, JsonSerializerOptions.Web)));
+    }
+
+    [Fact]
     public void ConfigModelsRoundTripThePlanSettingsFormat()
     {
         const string settings = """

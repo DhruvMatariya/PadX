@@ -4,6 +4,7 @@ using PadX.Actions;
 using PadX.Core;
 using PadX.Input;
 using PadX.Input.Processing;
+using PadX.Reader.Overlay;
 
 internal static class LiveSlideControl
 {
@@ -11,8 +12,10 @@ internal static class LiveSlideControl
     {
         var (path, paused, practice) = ParseArguments(args);
         var config = path is null ? DefaultSlideConfiguration.Create() : ReadConfig(path);
+        await using var cursorLock = new WindowsCursorLock(Console.Error.WriteLine);
+        await using var overlay = new LevelOverlayHost(Console.Error.WriteLine);
         await using var runner = new SlideActionRunner(type => WindowsLevelControls.Open(type, Console.WriteLine),
-            error => Console.Error.WriteLine(error.Message), Console.WriteLine);
+            error => Console.Error.WriteLine(error.Message), Console.Error.WriteLine, cursorLock, overlay.Publish);
         var engine = new PadXEngine(config, runner);
         engine.SetPaused(paused);
         engine.SetPracticeMode(practice);
@@ -59,8 +62,13 @@ internal static class LiveSlideControl
                         engine.ProcessFrame(null);
                     print(entry);
                     break;
-                case "device":
                 case "diagnostic":
+                    // The existing HID reader reports malformed and discarded packets here.
+                    if (source is not null && source == entry.DeviceId)
+                        engine.ReportInputFault();
+                    print(entry);
+                    break;
+                case "device":
                     print(entry);
                     break;
             }
@@ -70,6 +78,7 @@ internal static class LiveSlideControl
         ConsoleCancelEventHandler stop = (_, e) =>
         {
             e.Cancel = true;
+            engine.Shutdown();
             cancellation.Cancel();
         };
         Console.CancelKeyPress += stop;
@@ -82,7 +91,9 @@ internal static class LiveSlideControl
         finally
         {
             Console.CancelKeyPress -= stop;
-            engine.ResetInput();
+            engine.Shutdown();
+            await cursorLock.DisposeAsync();
+            await overlay.DisposeAsync();
         }
     }
 
