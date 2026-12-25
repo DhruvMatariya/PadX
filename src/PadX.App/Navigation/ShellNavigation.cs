@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using PadX.App.ViewModels;
 
 namespace PadX.App.Navigation;
@@ -26,9 +27,11 @@ internal sealed class ShellNavigation : ObservableObject
             new("Settings", "\uE713", settings)
         ]);
         selected = Destinations[0];
+        OpenZoneEditorCommand = new RelayCommand(() => Selected = Destinations[1]);
     }
 
     public IReadOnlyList<NavigationItem> Destinations { get; }
+    public IRelayCommand OpenZoneEditorCommand { get; }
 
     public NavigationItem Selected
     {

@@ -14,7 +14,7 @@ public sealed class DesktopPresentationTests
     public void NavigationSelectsEachRegisteredPageAndKeepsItsInstanceWhenRevisited()
     {
         using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
-        var zones = new ZoneEditorViewModel();
+        using var zones = CreateZoneEditor();
         var gestures = new GesturesViewModel();
         var profiles = new ApplicationProfilesViewModel();
         var settings = new SettingsViewModel();
@@ -39,7 +39,8 @@ public sealed class DesktopPresentationTests
     public void NavigationRejectsUnregisteredSelections()
     {
         using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
-        var navigation = new ShellNavigation(dashboard, new(), new(), new(), new());
+        using var editor = CreateZoneEditor();
+        var navigation = new ShellNavigation(dashboard, editor, new(), new(), new());
         var selected = navigation.Selected;
         var notifications = 0;
         navigation.PropertyChanged += (_, _) => notifications++;
@@ -47,6 +48,18 @@ public sealed class DesktopPresentationTests
 
         Assert.Same(selected, navigation.Selected);
         Assert.Equal(0, notifications);
+    }
+
+    [Fact]
+    public void DashboardZoneEditorCommandSelectsTheSameDestinationAsTheSidebar()
+    {
+        using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
+        using var editor = CreateZoneEditor();
+        var navigation = new ShellNavigation(dashboard, editor, new(), new(), new());
+
+        navigation.OpenZoneEditorCommand.Execute(null);
+
+        Assert.Same(editor, navigation.Selected.Page);
     }
 
     [Fact]
@@ -69,7 +82,9 @@ public sealed class DesktopPresentationTests
         Assert.Equal(1, dispatcher.Invocations);
         Assert.Equal("Loaded", dashboard.Configuration.Status);
         Assert.False(dashboard.Configuration.HasError);
-        Assert.Equal(new ConfigurationSummary("Desk layout", 2, 1), dashboard.Configuration.Summary);
+        Assert.Equal(new ConfigurationSummary("Desk layout", 2, 1, 2, 2, 2), dashboard.Configuration.Summary);
+        Assert.Equal("Desk layout", dashboard.Preview.ProfileName);
+        Assert.Single(dashboard.Preview.Zones);
     }
 
     [Fact]
@@ -88,7 +103,7 @@ public sealed class DesktopPresentationTests
             await dashboard.InitializeAsync(CancellationToken.None);
 
             Assert.Equal("Loaded", dashboard.Configuration.Status);
-            Assert.Equal(new ConfigurationSummary("Desk layout", 2, 1), dashboard.Configuration.Summary);
+            Assert.Equal(new ConfigurationSummary("Desk layout", 2, 1, 2, 2, 2), dashboard.Configuration.Summary);
             Assert.Equal("Desk layout", manager.GetCurrent().DefaultProfile.DisplayName);
         }
         finally
@@ -137,6 +152,26 @@ public sealed class DesktopPresentationTests
         Assert.True(dashboard.Configuration.HasError);
         Assert.Equal("Read failed", dashboard.Configuration.Detail);
         Assert.Equal(1, dashboard.Configuration.Summary?.DefaultZones);
+        Assert.Single(dashboard.Preview.Zones);
+    }
+
+    [Fact]
+    public async Task EmptySavedConfigurationDoesNotCreatePreviewZones()
+    {
+        var defaults = PadXConfiguration.CreateDefault();
+        var manager = new FakeConfigurationManager
+        {
+            Current = defaults with { DefaultProfile = defaults.DefaultProfile with { Zones = [] } }
+        };
+        using var dashboard = new DashboardViewModel(manager, new TestDispatcher());
+
+        await dashboard.InitializeAsync(CancellationToken.None);
+
+        Assert.Equal("Loaded", dashboard.Configuration.Status);
+        Assert.Equal(0, dashboard.Configuration.Summary?.ConfiguredZones);
+        Assert.True(dashboard.Preview.HasSnapshot);
+        Assert.False(dashboard.Preview.HasZones);
+        Assert.Contains("Zone Editor", dashboard.Preview.EmptyMessage);
     }
 
     [Fact]
@@ -146,15 +181,23 @@ public sealed class DesktopPresentationTests
         var dispatcher = new TestDispatcher();
         using var dashboard = new DashboardViewModel(manager, dispatcher);
         await dashboard.InitializeAsync(CancellationToken.None);
+        dashboard.Preview.SelectedZone = dashboard.Preview.Zones[0];
 
         var outdated = manager.Current;
         await Task.Run(() => manager.Notify(outdated));
-        manager.Current = ConfigWithCounts();
+        var updated = ConfigWithCounts();
+        var updatedZone = updated.DefaultProfile.Zones[0] with { Enabled = false, DisplayName = "Disabled test zone" };
+        manager.Current = updated with { DefaultProfile = updated.DefaultProfile with { Zones = [updatedZone] } };
         Assert.Equal(0, dashboard.Configuration.Summary?.ApplicationProfiles);
+        Assert.True(dashboard.Preview.SelectedZone.Enabled);
         dispatcher.RunPostedCallbacks();
 
         Assert.Equal(2, dashboard.Configuration.Summary?.ApplicationProfiles);
+        Assert.Equal(2, dashboard.Configuration.Summary?.ConfiguredZones);
+        Assert.Equal(1, dashboard.Configuration.Summary?.EnabledZones);
         Assert.Equal("Desk layout", dashboard.Configuration.Summary?.DefaultProfile);
+        Assert.Equal("Disabled test zone", dashboard.Preview.SelectedZone?.Name);
+        Assert.False(dashboard.Preview.SelectedZone?.Enabled);
     }
 
     [Fact]
@@ -203,6 +246,14 @@ public sealed class DesktopPresentationTests
         Assert.False(dashboard.Configuration.HasError);
     }
 
+
+    private static ZoneEditorViewModel CreateZoneEditor() =>
+        new(new FakeConfigurationManager(), new TestDispatcher(), new DeclineConfirmation());
+
+    private sealed class DeclineConfirmation : IZoneEditorConfirmation
+    {
+        public bool Confirm(string title, string message) => false;
+    }
 
     private static PadXConfiguration ConfigWithCounts()
     {
@@ -253,9 +304,14 @@ public sealed class DesktopPresentationTests
         public PadXConfiguration GetCurrent() => Current;
         public Task<ConfigurationResult> ReloadAsync(CancellationToken cancellationToken = default) =>
             Reload?.Invoke(cancellationToken) ?? Task.FromResult(new ConfigurationResult(ConfigurationStatus.Success, Current, []));
-        public IReadOnlyList<ConfigurationError> Validate(PadXConfiguration? configuration) => throw new NotSupportedException();
+        public IReadOnlyList<ConfigurationError> Validate(PadXConfiguration? configuration) =>
+            ConfigurationValidator.Validate(configuration);
         public ConfigurationResult Apply(PadXConfiguration? configuration) => throw new NotSupportedException();
         public ConfigurationResult RestoreDefaults() => throw new NotSupportedException();
+        public ConfigurationResult ApplyIfCurrent(PadXConfiguration? configuration, PadXConfiguration expected) =>
+            throw new NotSupportedException();
+        public Task<ConfigurationResult> SaveIfCurrentAsync(PadXConfiguration expected,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ConfigurationResult> SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ConfigurationResult> ImportAsync(string filePath, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

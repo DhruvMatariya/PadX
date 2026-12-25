@@ -15,11 +15,17 @@ On Windows, `control` loads v2 profiles from `%APPDATA%\PadX\configuration.v2.js
 | `PadX.Input.Processing` | Portable report validation, frame reassembly, and capture replay | Core |
 | `PadX.Reader` | Windows capture and slide control, plus cross-platform replay | Input and Actions (Windows target), Input.Processing |
 | `PadX.Actions` | Windows master volume and built-in display brightness controls | Core |
-| `PadX.App` | WPF shell, navigation, and read-only configuration dashboard | Core and Windows Actions |
+| `PadX.App` | WPF shell, configuration dashboard, and Zone Editor | Core and Windows Actions |
 | `PadX.Core.Tests` | xUnit tests for Core and portable touchpad processing | Core, Input.Processing |
 | `PadX.App.Tests` | xUnit tests for desktop navigation and presentation state | App's portable target |
 
-The desktop shell uses the V2 configuration manager and a single engine. The dashboard shows the configuration-store status, total application profiles, and zones in the default profile. Zone Editor, Gestures & Actions, Application Profiles, and Settings are navigable placeholders. Live touchpad capture and gesture control run in the console reader. [Desktop architecture](doc/plan.md#milestone-6a--wpf-application-shell)
+The desktop shell uses the V2 configuration manager and a single engine. The dashboard shows the configuration-store status and counts profiles, configured zones, zones marked enabled, and configured bindings across the full snapshot. Its read-only touchpad preview shows the default profile. Click a region or use the zone picker to inspect geometry and bindings. Gestures & Actions, Application Profiles, and Settings are navigable placeholders. Live touchpad capture and gesture control run in the console reader. [Dashboard and preview architecture](doc/plan.md#milestone-6b--dashboard-and-touchpad-preview)
+
+### Edit touchpad zones
+
+Open **Zone Editor** to add, rename, enable, disable, or delete zones in a draft of the default profile. Select a zone on the map or in the list. Drag its body to move it, drag an edge or corner handle to resize it, or type normalized X, Y, width, and height in **Zone properties**. Coordinates run from 0 to 1 from the top left. New zones use a minimum width and height of 0.02. Existing smaller zones can keep their current dimensions. Press **Esc** during a drag or resize to restore the starting rectangle.
+
+**Apply Changes** validates the draft and updates the desktop engine for subsequent contacts. **Save Changes** persists the applied configuration, so later draft edits remain unapplied. **Reset Draft** discards edits after confirmation and loads the active configuration. If the active configuration changed while editing, reset the draft before applying again. Overlaps are allowed and the editor preserves zone order. [Zone Editor architecture](doc/plan.md#milestone-6c--zone-editor)
 
 ## Build and test
 

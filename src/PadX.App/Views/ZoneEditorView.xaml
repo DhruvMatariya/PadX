@@ -1,11 +1,210 @@
 <UserControl x:Class="PadX.App.Views.ZoneEditorView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:PadX.App.Controls">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
+        <Style x:Key="EditorButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Background" Value="{StaticResource HoverBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonFrame" Background="{TemplateBinding Background}" CornerRadius="6"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Opacity" Value=".75" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ButtonFrame" Property="Opacity" Value=".45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="EditField" TargetType="TextBox">
+            <Setter Property="Background" Value="{StaticResource WindowBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource ZoneOutlineBrush}" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,3,12,8" />
+        </Style>
+    </UserControl.Resources>
+
     <StackPanel>
         <TextBlock Text="Zone Editor" Style="{StaticResource PageTitle}" />
-        <TextBlock Text="{Binding Description}" Style="{StaticResource BodySecondary}" Margin="0,6,0,26" />
-        <Border Style="{StaticResource Card}">
-            <TextBlock Text="Editing is not available yet." Style="{StaticResource BodySecondary}" />
+        <TextBlock Text="Define where gestures can start on the touchpad."
+                   Style="{StaticResource BodySecondary}" Margin="0,6,0,14" />
+
+        <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock Text="{Binding ProfileLabel}" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="{Binding ActiveStatus}" Style="{StaticResource BodySecondary}" Margin="0,3,0,0" />
+                <TextBlock Text="{Binding DraftStatus}" Foreground="{StaticResource AccentBrush}" Margin="0,4,0,0"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}"
+                           AutomationProperties.LiveSetting="Polite" />
+                <ItemsControl ItemsSource="{Binding Errors}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Margin="0,4,0,0">
+                                <Run Text="{Binding Path, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Message, Mode=OneWay}" />
+                            </TextBlock>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </Border>
+
+        <WrapPanel Margin="0,0,0,6">
+            <Button Content="Add Zone" Command="{Binding AddZoneCommand}" Style="{StaticResource EditorButton}" />
+            <Button Content="Delete Zone" Command="{Binding DeleteZoneCommand}" Style="{StaticResource EditorButton}" />
+            <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource EditorButton}" />
+            <Button Content="Apply Changes" Command="{Binding ApplyChangesCommand}" Style="{StaticResource EditorButton}"
+                    Background="{StaticResource SelectedBrush}" />
+            <Button Content="Save Changes" Command="{Binding SaveChangesCommand}" Style="{StaticResource EditorButton}" />
+        </WrapPanel>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="2*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Touchpad workspace" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Text="Drag a zone to move it. Drag a handle to resize it. Press Esc to cancel."
+                                   Style="{StaticResource BodySecondary}" Margin="0,4,0,12"
+                                   Visibility="{Binding HasZones, Converter={StaticResource VisibleWhenTrue}}" />
+                        <controls:TouchpadPreview IsEditable="True" IsEnabled="{Binding CanEdit}"
+                                                  Visibility="{Binding HasZones, Converter={StaticResource VisibleWhenTrue}}" />
+                        <TextBlock Text="No zones in this draft. Select Add Zone to create a region."
+                                   Margin="0,6,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding HasZones}" Value="False" />
+                                                <Condition Binding="{Binding CanEdit}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Padding="14,12"
+                            Visibility="{Binding HasZones, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanEdit}">
+                    <StackPanel>
+                        <TextBlock Text="Zones" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                        <ListBox ItemsSource="{Binding Zones}" SelectedItem="{Binding SelectedZone, Mode=TwoWay}"
+                                 BorderThickness="0" Background="Transparent"
+                                 AutomationProperties.Name="Zones in the default profile" MaxHeight="220"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource SidebarItem}">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip}" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Status}" Style="{StaticResource BodySecondary}" FontSize="12" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14,12" VerticalAlignment="Top"
+                    Visibility="{Binding HasZones, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanEdit}">
+                <StackPanel>
+                    <TextBlock Text="Zone properties" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                    <TextBlock Text="Select a zone to edit its properties.">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedZone}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <StackPanel>
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedZone}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <StackPanel DataContext="{Binding SelectedZone}">
+                            <TextBlock Text="Name" Style="{StaticResource BodySecondary}" />
+                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
+                                     AutomationProperties.Name="Zone name" />
+                            <CheckBox Content="Enabled" IsChecked="{Binding Enabled}" Foreground="{StaticResource TextBrush}"
+                                      Margin="0,0,0,10" />
+                            <TextBlock Text="Geometry (0–1)" Style="{StaticResource BodySecondary}" />
+                            <UniformGrid Columns="2" Margin="0,5,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="X" Style="{StaticResource BodySecondary}" />
+                                    <TextBox Text="{Binding X, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
+                                             AutomationProperties.Name="X position" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Y" Style="{StaticResource BodySecondary}" />
+                                    <TextBox Text="{Binding Y, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
+                                             AutomationProperties.Name="Y position" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Width" Style="{StaticResource BodySecondary}" />
+                                    <TextBox Text="{Binding Width, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
+                                             AutomationProperties.Name="Zone width" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Height" Style="{StaticResource BodySecondary}" />
+                                    <TextBox Text="{Binding Height, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
+                                             AutomationProperties.Name="Zone height" />
+                                </StackPanel>
+                            </UniformGrid>
+                            <TextBlock Text="{Binding GeometryError}" Style="{StaticResource BodySecondary}"
+                                       Foreground="{StaticResource WarningBrush}" />
+                        </StackPanel>
+                        <TextBlock Text="This zone overlaps another zone. Earlier enabled zones take priority."
+                                   Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Visibility="{Binding SelectedZoneOverlaps, Converter={StaticResource VisibleWhenTrue}}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
     </StackPanel>
 </UserControl>

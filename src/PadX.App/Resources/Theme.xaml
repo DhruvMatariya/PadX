@@ -10,6 +10,12 @@
     <SolidColorBrush x:Key="SelectedBrush" Color="#253755" />
     <SolidColorBrush x:Key="HoverBrush" Color="#222A37" />
     <SolidColorBrush x:Key="WarningBrush" Color="#F4C887" />
+    <SolidColorBrush x:Key="TouchpadSurfaceBrush" Color="#111720" />
+    <SolidColorBrush x:Key="ZoneBlueBrush" Color="#233D60" />
+    <SolidColorBrush x:Key="ZoneTealBrush" Color="#214743" />
+    <SolidColorBrush x:Key="ZoneVioletBrush" Color="#393453" />
+    <SolidColorBrush x:Key="ZoneDisabledBrush" Color="#323842" />
+    <SolidColorBrush x:Key="ZoneOutlineBrush" Color="#667B99" />
 
     <Style TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />

@@ -91,7 +91,7 @@ public sealed class PadXEngine : IPadXEngine
                 return new(ConfigurationStatus.Conflict, null, [new("", "$", "The gesture engine has shut down.")]);
             if (expected is not null && !ReferenceEquals(requestedContext?.Configuration, expected))
                 return new(ConfigurationStatus.Conflict, null,
-                    [new("", "$", "Configuration changed during reload. Review the current settings before retrying.")]);
+                    [new("", "$", "The active configuration changed. Review the current settings before retrying.")]);
             SetRequestedContext(context);
         }
         return new(ConfigurationStatus.Success, context.Configuration, []);

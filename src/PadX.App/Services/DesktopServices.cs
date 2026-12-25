@@ -26,6 +26,7 @@ internal static class DesktopServices
         services.AddSingleton<IPadXEngine>(provider => provider.GetRequiredService<PadXEngine>());
         services.AddSingleton<IPadXConfigurationManager, PadXConfigurationManager>();
         services.AddSingleton<DashboardViewModel>();
+        services.AddSingleton<IZoneEditorConfirmation, WpfZoneEditorConfirmation>();
         services.AddSingleton<ZoneEditorViewModel>();
         services.AddSingleton<GesturesViewModel>();
         services.AddSingleton<ApplicationProfilesViewModel>();

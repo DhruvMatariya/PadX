@@ -263,6 +263,28 @@ Startup subscribes to configuration changes before calling `ReloadAsync` through
 
 The shell has a read-only dashboard and four placeholder pages. For future configuration editing, inject `IPadXConfigurationManager` and use the draft, validation, apply, and save flow in 5E. Touch input is disconnected in the desktop process, and the console reader still owns capture, foreground detection, and live gesture actions. The app's Windows target provides WPF and is used for publishing. Its portable target compiles the same ViewModels and navigation for tests on macOS and Windows.
 
+### Milestone 6B — Dashboard and touchpad preview
+
+The Dashboard keeps the startup and refresh flow from 6A. It projects the current `IPadXConfigurationManager` snapshot into counts and refreshes the preview on the Dispatcher. Counts cover the default profile and all configured application profiles. The enabled-zone count reflects each zone's enabled flag, including zones in disabled application profiles. Configured bindings include disabled entries. The touchpad input status describes the desktop process. Live capture belongs to `PadX.Reader`.
+
+`TouchpadPreviewViewModel` accepts a profile and exposes presentation data for its zones and bindings. The Dashboard supplies the default profile. The reusable `TouchpadPreview` WPF control draws the regions and shares its selection with the keyboard-accessible zone picker. A refreshed snapshot keeps the selected zone by profile and zone ID when it still exists. The details show the configured normalized geometry, enabled state, gestures, directions, and action names from existing binding IDs. An empty or unavailable default profile shows a link to the Zone Editor placeholder.
+
+The preview fits a 3:2 surface into the available space, up to 480 WPF device-independent units wide. V2 stores normalized geometry with its origin at the top left. The layout panel multiplies `X` and `Width` by the fitted width and `Y` and `Height` by its height. This preserves each region's relative bounds as the window resizes. The 3:2 ratio describes the preview surface. The configuration contains normalized geometry and carries no physical touchpad aspect ratio. Small regions expose their names in tooltips and remain available through the picker, including when regions overlap.
+
+Selection is read-only. This milestone defers creating, dragging, resizing, deleting, and saving zones to the Zone Editor work in 6C. Binding editing and application profile management are outside this preview.
+
+### Milestone 6C — Zone Editor
+
+The Zone Editor creates an isolated default-profile draft from the snapshot returned by `IPadXConfigurationManager`. Each draft item keeps its zone ID, binding list, and other untouched fields. Draft changes replace only the default profile's zone list and preserve its order. The editor and the read-only Dashboard share the same `TouchpadPreview` and normalized layout panel. Only the editor enables pointer capture and resize handles. Zone selection is shared between the map and the list.
+
+Pointer movement converts device-independent deltas to normalized deltas by dividing each axis by the fitted preview dimension. Dragging preserves width and height, and resizing anchors the opposite edges. Both clamp to the surface. The minimum new dimension is 0.02 of the corresponding axis. A smaller zone loaded from an existing file can keep that dimension. Esc, window deactivation, lost capture, or navigation away cancel the interaction. Numeric validation uses the same geometry rules and keeps unparseable or out-of-bounds text in the draft while the map shows its last valid rectangle. Full V2 validation remains in the configuration manager. Regions can overlap, and existing priority by list order still applies.
+
+Adding a zone searches for a clear placement, first using the preferred 0.20 by 0.20 size, then trying narrower or shorter rectangles down to the editing minimum. If no region fits, it adds a centered zone and reports the overlap. Deleting asks for confirmation and removes only the selected draft zone.
+
+`ApplyIfCurrent` compares the draft's baseline snapshot atomically before applying a validated replacement. An external update leaves a dirty draft intact and blocks Apply until Reset reloads the latest snapshot. `SaveIfCurrentAsync` checks that the editor's applied snapshot is still current when the save begins, then uses the existing file store and backup policy. Draft edits never enter the save. A failed apply or save keeps the draft and reports the error.
+
+Milestone 6D can extend the editor with gesture and action binding editing. Application profile management and desktop live input remain separate work.
+
 ## Initial frontend prompt for Codex
 
 > Read this guide. Create IEdgePadEngine, its data types and a FakeEngine that emits sample touches. Then build EdgePad.App in WPF with MVVM: the editor screen, settings screen and tray menu, using only the interface. Keep styles in one resource dictionary so they are easy to change.

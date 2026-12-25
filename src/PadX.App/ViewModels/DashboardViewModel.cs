@@ -5,11 +5,17 @@ using PadX.Core.Configuration;
 
 namespace PadX.App.ViewModels;
 
-internal sealed record ConfigurationSummary(string DefaultProfile, int ApplicationProfiles, int DefaultZones)
+internal sealed record ConfigurationSummary(string? DefaultProfile, int ApplicationProfiles, int DefaultZones,
+    int ConfiguredZones, int EnabledZones, int GestureBindings)
 {
-    public static ConfigurationSummary From(PadXConfiguration configuration) =>
-        new(configuration.DefaultProfile.DisplayName, configuration.ApplicationProfiles.Count,
-            configuration.DefaultProfile.Zones.Count);
+    public static ConfigurationSummary From(PadXConfiguration configuration)
+    {
+        var fallback = configuration.DefaultProfile;
+        var zones = configuration.ApplicationProfiles.SelectMany(profile => profile.Zones)
+            .Concat(fallback?.Zones ?? []).ToArray();
+        return new(fallback?.DisplayName, configuration.ApplicationProfiles.Count, fallback?.Zones.Count ?? 0,
+            zones.Length, zones.Count(zone => zone.Enabled), zones.Sum(zone => zone.Bindings.Count));
+    }
 }
 
 internal sealed record DashboardConfiguration(string Status, string Detail, bool HasError,
@@ -23,6 +29,8 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private DashboardConfiguration configuration = new("Loading", "Reading the local configuration store.", false);
+
+    public TouchpadPreviewViewModel Preview { get; } = new();
 
     public DashboardViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher)
     {
@@ -51,7 +59,7 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
                 return;
 
             var diagnostic = result.Diagnostics.FirstOrDefault()?.Message ?? "The configuration store could not be read.";
-            var summary = ConfigurationSummary.From(manager.GetCurrent());
+            var summary = RefreshSnapshot();
             Configuration = result.Status switch
             {
                 ConfigurationStatus.Success => new("Loaded", "Using configuration from the local store.", false, summary),
@@ -68,8 +76,15 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
         {
             // A callback can be queued before disposal or arrive out of order.
             if (!disposed)
-                Configuration = Configuration with { Summary = ConfigurationSummary.From(manager.GetCurrent()) };
+                Configuration = Configuration with { Summary = RefreshSnapshot() };
         });
+
+    private ConfigurationSummary RefreshSnapshot()
+    {
+        var current = manager.GetCurrent();
+        Preview.ShowProfile(current.DefaultProfile);
+        return ConfigurationSummary.From(current);
+    }
 
     public void Dispose()
     {

@@ -24,7 +24,7 @@
 
   <!-- Compile the same navigation and view models for desktop and portable tests. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <Compile Remove="App.xaml.cs;Views/**/*.cs;Services/DesktopServices.cs;Services/WpfUiDispatcher.cs" />
+    <Compile Remove="App.xaml.cs;Views/**/*.cs;Controls/TouchpadPreview.xaml.cs;Controls/ZoneMapPanel.cs;Controls/PreviewLayoutConverters.cs;Services/DesktopServices.cs;Services/WpfUiDispatcher.cs;Services/WpfZoneEditorConfirmation.cs" />
     <InternalsVisibleTo Include="PadX.App.Tests" />
   </ItemGroup>
 

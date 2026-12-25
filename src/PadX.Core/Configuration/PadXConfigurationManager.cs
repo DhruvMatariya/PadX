@@ -23,7 +23,15 @@ public sealed class PadXConfigurationManager : IPadXConfigurationManager
     public IReadOnlyList<ConfigurationError> Validate(PadXConfiguration? configuration) =>
         service.Validate(configuration);
 
-    public ConfigurationResult Apply(PadXConfiguration? configuration)
+    public ConfigurationResult Apply(PadXConfiguration? configuration) => ApplyCore(configuration, expected: null);
+
+    public ConfigurationResult ApplyIfCurrent(PadXConfiguration? configuration, PadXConfiguration expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return ApplyCore(configuration, expected);
+    }
+
+    private ConfigurationResult ApplyCore(PadXConfiguration? configuration, PadXConfiguration? expected)
     {
         var errors = Validate(configuration);
         if (errors.Count > 0)
@@ -32,17 +40,31 @@ public sealed class PadXConfigurationManager : IPadXConfigurationManager
                     ? ConfigurationStatus.UnsupportedSchemaVersion : ConfigurationStatus.InvalidConfiguration,
                 null, errors.Select(error => new ConfigurationDiagnostic("", error.Path, error.Message)).ToArray());
 
-        var result = engine.ApplyManagedConfiguration(configuration!, expected: null);
+        var result = engine.ApplyManagedConfiguration(configuration!, expected);
         Publish(result);
         return result;
     }
 
-    public async Task<ConfigurationResult> SaveAsync(CancellationToken cancellationToken = default)
+    public Task<ConfigurationResult> SaveAsync(CancellationToken cancellationToken = default) =>
+        SaveCoreAsync(expected: null, cancellationToken);
+
+    public Task<ConfigurationResult> SaveIfCurrentAsync(PadXConfiguration expected,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return SaveCoreAsync(expected, cancellationToken);
+    }
+
+    private async Task<ConfigurationResult> SaveCoreAsync(PadXConfiguration? expected, CancellationToken cancellationToken)
     {
         await storeOperations.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await service.SaveAsync(GetCurrent(), cancellationToken).ConfigureAwait(false);
+            var snapshot = GetCurrent();
+            if (expected is not null && !ReferenceEquals(expected, snapshot))
+                return new(ConfigurationStatus.Conflict, null,
+                    [new("", "$", "The applied configuration changed before the save began.")]);
+            return await service.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
