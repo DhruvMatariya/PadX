@@ -1,0 +1,13 @@
+# .NET build and test output
+[Bb]in/
+[Oo]bj/
+TestResults/
+artifacts/
+
+# Local IDE files
+.vs/
+*.suo
+*.user
+
+# macOS metadata
+.DS_Store

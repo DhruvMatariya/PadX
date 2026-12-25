@@ -1,0 +1,44 @@
+name: Windows CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore PadX.sln
+
+      - name: Build
+        run: dotnet build PadX.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test PadX.sln --configuration Release --no-build
+
+      - name: Publish Windows x64 app
+        run: >
+          dotnet publish src/PadX.App/PadX.App.csproj --configuration Release
+          --runtime win-x64 --self-contained true --output artifacts/win-x64
+
+      - name: Upload Windows x64 artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: PadX-win-x64
+          path: artifacts/win-x64/
+          if-no-files-found: error
