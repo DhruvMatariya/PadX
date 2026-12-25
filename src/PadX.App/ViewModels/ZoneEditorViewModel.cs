@@ -157,7 +157,8 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
             if (result.Status == ConfigurationStatus.Success)
             {
                 pendingSave = null;
-                Message = IsDirty ? "Applied configuration saved. Draft edits are still unapplied." : "Configuration saved.";
+                Message = IsDirty ? "Applied configuration saved. Draft edits are still unapplied. Restart Reader from Dashboard."
+                    : "Configuration saved. Restart Reader from Dashboard to load it.";
             }
             else
                 Message = ReportFailure(result);

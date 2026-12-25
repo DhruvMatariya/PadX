@@ -20,6 +20,8 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <ProjectReference Include="../PadX.Actions/PadX.Actions.csproj" />
+    <ProjectReference Include="../PadX.Reader/PadX.Reader.csproj" ReferenceOutputAssembly="false" />
+    <Using Include="System.IO" />
   </ItemGroup>
 
   <!-- Compile the same navigation and view models for desktop and portable tests. -->
@@ -28,4 +30,25 @@
     <InternalsVisibleTo Include="PadX.App.Tests" />
   </ItemGroup>
 
+  <Target Name="CopyDesktopReader" AfterTargets="Build" Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <MSBuild Projects="../PadX.Reader/PadX.Reader.csproj" Targets="GetTargetPath"
+             Properties="Configuration=$(Configuration);TargetFramework=net10.0-windows;RuntimeIdentifier=$(RuntimeIdentifier)">
+      <Output TaskParameter="TargetOutputs" ItemName="DesktopReaderTarget" />
+    </MSBuild>
+    <ItemGroup>
+      <DesktopReaderFiles Include="%(DesktopReaderTarget.RootDir)%(DesktopReaderTarget.Directory)**/*"
+                          Exclude="%(DesktopReaderTarget.RootDir)%(DesktopReaderTarget.Directory)publish/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DesktopReaderFiles)"
+          DestinationFiles="@(DesktopReaderFiles->'$(TargetDir)reader/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="PublishDesktopReader" AfterTargets="Publish" Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <PropertyGroup>
+      <DesktopReaderPublishDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)', 'reader'))</DesktopReaderPublishDir>
+    </PropertyGroup>
+    <MSBuild Projects="../PadX.Reader/PadX.Reader.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);TargetFramework=net10.0-windows;RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(DesktopReaderPublishDir)" />
+  </Target>
 </Project>

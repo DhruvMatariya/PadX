@@ -15,7 +15,7 @@ public sealed class DesktopPresentationTests
     {
         using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
         using var zones = CreateZoneEditor();
-        var gestures = new GesturesViewModel();
+        using var gestures = CreateGesturesEditor();
         var profiles = new ApplicationProfilesViewModel();
         var settings = new SettingsViewModel();
         var navigation = new ShellNavigation(dashboard, zones, gestures, profiles, settings);
@@ -40,7 +40,8 @@ public sealed class DesktopPresentationTests
     {
         using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
         using var editor = CreateZoneEditor();
-        var navigation = new ShellNavigation(dashboard, editor, new(), new(), new());
+        using var gestures = CreateGesturesEditor();
+        var navigation = new ShellNavigation(dashboard, editor, gestures, new(), new());
         var selected = navigation.Selected;
         var notifications = 0;
         navigation.PropertyChanged += (_, _) => notifications++;
@@ -55,7 +56,8 @@ public sealed class DesktopPresentationTests
     {
         using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
         using var editor = CreateZoneEditor();
-        var navigation = new ShellNavigation(dashboard, editor, new(), new(), new());
+        using var gestures = CreateGesturesEditor();
+        var navigation = new ShellNavigation(dashboard, editor, gestures, new(), new());
 
         navigation.OpenZoneEditorCommand.Execute(null);
 
@@ -246,6 +248,9 @@ public sealed class DesktopPresentationTests
         Assert.False(dashboard.Configuration.HasError);
     }
 
+
+    private static GesturesViewModel CreateGesturesEditor() =>
+        new(new FakeConfigurationManager(), new TestDispatcher(), new DeclineConfirmation(), new LevelActionRegistry([]));
 
     private static ZoneEditorViewModel CreateZoneEditor() =>
         new(new FakeConfigurationManager(), new TestDispatcher(), new DeclineConfirmation());

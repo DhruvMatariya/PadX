@@ -1,11 +1,171 @@
 <UserControl x:Class="PadX.App.Views.GesturesView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:PadX.App.Controls" x:Name="Page">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+        <Style x:Key="Field" TargetType="TextBox">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Background" Value="{StaticResource WindowBrush}" />
+            <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource ZoneOutlineBrush}" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="Margin" Value="0,3,8,8" />
+        </Style>
+        <Style x:Key="PageButton" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,8,5" />
+            <Setter Property="Padding" Value="9,5" />
+        </Style>
+    </UserControl.Resources>
     <StackPanel>
         <TextBlock Text="Gestures &amp; Actions" Style="{StaticResource PageTitle}" />
-        <TextBlock Text="{Binding Description}" Style="{StaticResource BodySecondary}" Margin="0,6,0,26" />
-        <Border Style="{StaticResource Card}">
-            <TextBlock Text="Editing is not available yet." Style="{StaticResource BodySecondary}" />
+        <TextBlock Text="Assign actions to the default profile’s zones and tune how slides adjust system levels."
+                   Style="{StaticResource BodySecondary}" Margin="0,6,0,14" />
+        <Border Style="{StaticResource Card}" Margin="0,0,0,14" Padding="16,12">
+            <StackPanel>
+                <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="Apply changes the desktop engine. Save, then restart Reader to load them for live gestures."
+                           Style="{StaticResource BodySecondary}" Margin="0,4,0,8" />
+                <WrapPanel>
+                    <Button Content="Apply Changes" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PageButton}" />
+                    <Button Content="Save Changes" Command="{Binding SaveChangesCommand}" Style="{StaticResource PageButton}" />
+                    <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource PageButton}" />
+                    <Button Content="Restart Reader" Command="{Binding Reader.RestartCommand}" Style="{StaticResource PageButton}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding Reader.Status.Detail}" Style="{StaticResource BodySecondary}" />
+                <ItemsControl ItemsSource="{Binding Errors}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Margin="0,4,0,0" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </Border>
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock Text="{Binding Preview.ProfileLabel}" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="{Binding Preview.EmptyMessage}" Margin="0,4,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Preview.HasZones}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <StackPanel Visibility="{Binding Preview.HasZones, Converter={StaticResource VisibleWhen}}" Margin="0,12,0,0">
+                    <controls:TouchpadPreview DataContext="{Binding Preview}" MaxWidth="300" />
+                    <WrapPanel Margin="0,12,0,0">
+                        <TextBlock Text="Zone" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox ItemsSource="{Binding Preview.Zones}" SelectedItem="{Binding Preview.SelectedZone, Mode=TwoWay}"
+                                  Width="210" AutomationProperties.Name="Zone">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding ToolTip}" TextTrimming="CharacterEllipsis"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </WrapPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <Grid Visibility="{Binding Preview.HasZones, Converter={StaticResource VisibleWhen}}" IsEnabled="{Binding CanEdit}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="3*" />
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Card}" Padding="12" VerticalAlignment="Top">
+                <StackPanel>
+                    <TextBlock Text="Gestures" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                    <ListBox ItemsSource="{Binding Bindings}" SelectedItem="{Binding SelectedBinding, Mode=TwoWay}"
+                             ItemContainerStyle="{StaticResource SidebarItem}" BorderThickness="0" Background="Transparent"
+                             AutomationProperties.Name="Gestures in selected zone" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel AutomationProperties.Name="{Binding Label}">
+                                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding RowStatus}" Style="{StaticResource BodySecondary}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14" VerticalAlignment="Top"
+                    DataContext="{Binding SelectedBinding}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Label}" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="{Binding Behavior}" Style="{StaticResource BodySecondary}" Margin="0,4,0,10" />
+                    <StackPanel IsEnabled="{Binding IsCompatible}">
+                        <TextBlock Text="Action" Style="{StaticResource BodySecondary}" />
+                        <ComboBox ItemsSource="{Binding DataContext.Actions, ElementName=Page}" DisplayMemberPath="Display"
+                                  SelectedItem="{Binding Action, Mode=TwoWay}" AutomationProperties.Name="Action" Margin="0,4,0,6" />
+                        <TextBlock Text="{Binding Action.Description}" Style="{StaticResource BodySecondary}" />
+                        <StackPanel Visibility="{Binding HasAction, Converter={StaticResource VisibleWhen}}" Margin="0,10,0,0">
+                            <CheckBox Content="Enable binding" IsChecked="{Binding Enabled}" Foreground="{StaticResource TextBrush}" Margin="0,0,0,12" />
+                            <TextBlock Text="Sensitivity override" Style="{StaticResource BodySecondary}" />
+                            <TextBox Text="{Binding Sensitivity, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                     AutomationProperties.Name="Sensitivity override" />
+                            <TextBlock Text="{Binding EffectiveSensitivity}" Style="{StaticResource BodySecondary}" Margin="0,0,0,4" />
+                            <TextBlock Text="Leave blank to inherit." Style="{StaticResource BodySecondary}" Margin="0,0,0,8" />
+                            <UniformGrid Columns="2">
+                                <StackPanel>
+                                    <TextBlock Text="Minimum (%)" Style="{StaticResource BodySecondary}" />
+                                    <TextBox Text="{Binding Minimum, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                             AutomationProperties.Name="Minimum level" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Maximum (%)" Style="{StaticResource BodySecondary}" />
+                                    <TextBox Text="{Binding Maximum, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                             AutomationProperties.Name="Maximum level" />
+                                </StackPanel>
+                            </UniformGrid>
+                            <TextBlock Text="Blank limits use 0% and 100%." Style="{StaticResource BodySecondary}" Margin="0,0,0,8" />
+                            <TextBlock Text="Cursor lock" Style="{StaticResource BodySecondary}" />
+                            <ComboBox ItemsSource="{Binding CursorChoices}" DisplayMemberPath="Label" SelectedItem="{Binding Cursor}"
+                                      AutomationProperties.Name="Cursor lock override" Margin="0,4,0,4" />
+                            <TextBlock Text="{Binding CursorNote}" Style="{StaticResource BodySecondary}" Margin="0,0,0,10" />
+                            <CheckBox Content="Override global feedback" IsChecked="{Binding CustomFeedback}"
+                                      Foreground="{StaticResource TextBrush}" />
+                            <TextBlock Text="{Binding FeedbackInheritance}" Style="{StaticResource BodySecondary}" Margin="0,4,0,6" />
+                            <StackPanel Visibility="{Binding CustomFeedback, Converter={StaticResource VisibleWhen}}">
+                                <CheckBox Content="Show level feedback" IsChecked="{Binding FeedbackEnabled}"
+                                          Foreground="{StaticResource TextBrush}" Margin="0,0,0,6" />
+                                <TextBlock Text="Duration (milliseconds)" Style="{StaticResource BodySecondary}" />
+                                <TextBox Text="{Binding FeedbackDuration, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                         AutomationProperties.Name="Feedback duration" />
+                                <TextBlock Text="Position" Style="{StaticResource BodySecondary}" />
+                                <ComboBox ItemsSource="{Binding FeedbackPositions}" SelectedItem="{Binding FeedbackPosition}"
+                                          AutomationProperties.Name="Feedback position" Margin="0,3,0,8" />
+                                <TextBlock Text="Theme" Style="{StaticResource BodySecondary}" />
+                                <ComboBox ItemsSource="{Binding FeedbackThemes}" SelectedItem="{Binding FeedbackTheme}"
+                                          AutomationProperties.Name="Feedback theme" Margin="0,3,0,8" />
+                                <UniformGrid Columns="2">
+                                    <StackPanel>
+                                        <TextBlock Text="Width (optional)" Style="{StaticResource BodySecondary}" />
+                                        <TextBox Text="{Binding FeedbackWidth, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                                 AutomationProperties.Name="Feedback width" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="Height (optional)" Style="{StaticResource BodySecondary}" />
+                                        <TextBox Text="{Binding FeedbackHeight, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                                 AutomationProperties.Name="Feedback height" />
+                                    </StackPanel>
+                                </UniformGrid>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
     </StackPanel>
 </UserControl>

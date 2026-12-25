@@ -29,7 +29,8 @@ public partial class App : Application
             MainWindow.Closed += OnMainWindowClosed;
             MainWindow.Show();
             configurationLoad = dashboard.InitializeAsync(lifetime.Token);
-            await configurationLoad;
+            var reader = services.GetRequiredService<IReaderProcessManager>();
+            await Task.WhenAll(configurationLoad, reader.StartAsync(lifetime.Token));
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error)

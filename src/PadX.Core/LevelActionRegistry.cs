@@ -27,6 +27,8 @@ public sealed class LevelActionRegistry
         !string.IsNullOrWhiteSpace(id) && registrations.TryGetValue(id, out var registration)
             ? registration : throw new NotSupportedException($"Unknown PadX level action '{id}'.");
 
+    public IReadOnlyList<LevelActionRegistration> Registrations => registrations.Values.ToArray();
+
     public LevelActionRegistration Resolve(ActionConfig action)
     {
         var registration = Resolve(action.Type);

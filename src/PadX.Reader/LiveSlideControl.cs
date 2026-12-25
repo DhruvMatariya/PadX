@@ -1,4 +1,5 @@
 #if WINDOWS
+using System.Diagnostics;
 using System.Text.Json;
 using PadX.Actions;
 using PadX.Core;
@@ -9,9 +10,14 @@ using PadX.Reader.Overlay;
 
 internal static class LiveSlideControl
 {
-    public static async Task RunAsync(string[] args, Action<CaptureEvent> print)
+    public static async Task RunAsync(string[] args, Action<CaptureEvent> print,
+        CancellationToken parentStopping = default, Action? onRegistered = null)
     {
         var (path, paused, practice) = ParseArguments(args);
+        if (parentStopping.IsCancellationRequested)
+            return;
+        using var current = Process.GetCurrentProcess();
+        using var lease = AcquireControlLease(current.SessionId);
         var version1 = path is null ? null : ReadConfig(path);
         var version2 = path is null ? await LoadVersion2Async() : null;
         await using var cursorLock = new WindowsCursorLock(Console.Error.WriteLine);
@@ -83,26 +89,45 @@ internal static class LiveSlideControl
             }
         });
 
-        using var cancellation = new CancellationTokenSource();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(parentStopping);
         ConsoleCancelEventHandler stop = (_, e) =>
         {
             e.Cancel = true;
             engine.Shutdown();
             cancellation.Cancel();
         };
-        Console.CancelKeyPress += stop;
+        var watchesConsole = !parentStopping.CanBeCanceled;
+        if (watchesConsole)
+            Console.CancelKeyPress += stop;
         try
         {
             var mode = paused ? "Paused" : practice ? "Practice" : "Live";
-            Console.WriteLine($"{mode} slide control. Press Ctrl+C to stop.");
-            reader.Run(cancellation.Token);
+            Console.WriteLine(watchesConsole ? $"{mode} slide control. Press Ctrl+C to stop." : $"{mode} slide control.");
+            if (!cancellation.IsCancellationRequested)
+                reader.Run(cancellation.Token, onRegistered);
         }
         finally
         {
-            Console.CancelKeyPress -= stop;
+            if (watchesConsole)
+                Console.CancelKeyPress -= stop;
             engine.Shutdown();
             await cursorLock.DisposeAsync();
             await overlay.DisposeAsync();
+        }
+    }
+
+    private static FileStream AcquireControlLease(int sessionId)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PadX");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            return new FileStream(Path.Combine(directory, $"reader-control-{sessionId}.lock"),
+                FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33)
+        {
+            throw new InvalidOperationException("A PadX Reader is already controlling gestures in this session.", ex);
         }
     }
 

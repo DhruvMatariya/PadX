@@ -23,7 +23,10 @@ public sealed unsafe class RawTouchpadReader
     }
 
     /// <summary>Registers for touchpad input and runs the message loop on the calling thread.</summary>
-    public void Run(CancellationToken cancellationToken)
+    public void Run(CancellationToken cancellationToken) => Run(cancellationToken, null);
+
+    /// <summary>Runs capture and signals successful registration before starting the message loop.</summary>
+    public void Run(CancellationToken cancellationToken, Action? onRegistered)
     {
         var instance = GetModuleHandleW(null);
         if (instance == 0)
@@ -55,6 +58,9 @@ public sealed unsafe class RawTouchpadReader
             if (devices.Count == 0)
                 Diagnostic(DateTimeOffset.UtcNow, null,
                     "No Precision Touchpad HID collection is listed. Use the built-in touchpad in a local Windows session; waiting for input.");
+
+            if (!cancellationToken.IsCancellationRequested)
+                onRegistered?.Invoke();
 
             int result;
             while ((result = GetMessageW(out var message, 0, 0, 0)) > 0)

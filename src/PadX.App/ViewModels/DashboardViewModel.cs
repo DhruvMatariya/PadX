@@ -32,12 +32,16 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
 
     public TouchpadPreviewViewModel Preview { get; } = new();
 
-    public DashboardViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher)
+    public DashboardViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
+        ReaderControlsViewModel? reader = null)
     {
         this.manager = manager;
         this.dispatcher = dispatcher;
+        Reader = reader;
         manager.ConfigurationChanged += OnConfigurationChanged;
     }
+
+    public ReaderControlsViewModel? Reader { get; }
 
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {

@@ -1,0 +1,199 @@
+namespace PadX.App.Services;
+
+internal enum ReaderState { Stopped, Starting, Running, Restarting, Failed, ShuttingDown }
+
+internal sealed record ReaderStatus(ReaderState State, string Detail, int? ExitCode = null)
+{
+    public string Label => State == ReaderState.ShuttingDown ? "Shutting down" : State.ToString();
+}
+
+internal interface IReaderProcessManager
+{
+    ReaderStatus Status { get; }
+    event EventHandler<ReaderStatus>? StatusChanged;
+    Task StartAsync(CancellationToken cancellationToken = default);
+    Task StopAsync();
+    Task RestartAsync(CancellationToken cancellationToken = default);
+}
+
+internal interface IReaderChild : IDisposable
+{
+    Task Ready { get; }
+    Task<int> Exit { get; }
+    string? LastError { get; }
+    void RequestStop();
+    void Kill();
+}
+
+internal sealed class ReaderProcessManager(
+    Func<string?> locate, Func<string, IReaderChild> launch, TimeSpan startupLimit, TimeSpan shutdownLimit)
+    : IReaderProcessManager, IAsyncDisposable
+{
+    private readonly SemaphoreSlim operations = new(1, 1);
+    private readonly CancellationTokenSource lifetime = new();
+    private IReaderChild? owned;
+    private bool disposed;
+    private ReaderStatus status = new(ReaderState.Stopped, "Reader is stopped.");
+
+    public ReaderStatus Status => Volatile.Read(ref status);
+    public event EventHandler<ReaderStatus>? StatusChanged;
+
+    public Task StartAsync(CancellationToken cancellationToken = default) =>
+        RunExclusiveAsync(() => owned is null ? StartCoreAsync(ReaderState.Starting, cancellationToken) : Task.CompletedTask);
+
+    public Task StopAsync() => RunExclusiveAsync(async () =>
+    {
+        if (owned is not null)
+        {
+            Publish(new(ReaderState.ShuttingDown, "Stopping Reader…"));
+            await StopOwnedAsync().ConfigureAwait(false);
+        }
+        Publish(new(ReaderState.Stopped, "Reader is stopped."));
+    });
+
+    public Task RestartAsync(CancellationToken cancellationToken = default) => RunExclusiveAsync(async () =>
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Publish(new(ReaderState.Restarting, "Restarting Reader with saved configuration…"));
+        if (owned is not null)
+            await StopOwnedAsync().ConfigureAwait(false);
+        await StartCoreAsync(ReaderState.Restarting, cancellationToken).ConfigureAwait(false);
+    });
+
+    public static string? Locate(string appDirectory, Func<string, bool> exists)
+    {
+        var executable = Path.Combine(appDirectory, "reader", "PadX.Reader.exe");
+        return exists(executable) ? executable : null;
+    }
+
+    private async Task RunExclusiveAsync(Func<Task> operation)
+    {
+        await operations.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!disposed)
+                await Task.Run(operation).ConfigureAwait(false);
+        }
+        catch (Exception error) { Publish(new(ReaderState.Failed, error.Message)); }
+        finally { operations.Release(); }
+    }
+
+    private async Task StartCoreAsync(ReaderState state, CancellationToken token)
+    {
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
+        token = stopping.Token;
+        Publish(new(state, "Waiting for Windows Raw Input registration…"));
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var path = locate();
+            if (path is null)
+            {
+                Publish(new(ReaderState.Failed, "Reader executable is missing. Expected reader/PadX.Reader.exe beside PadX.App."));
+                return;
+            }
+
+            var child = owned = launch(path);
+            await Task.WhenAny(child.Ready, child.Exit).WaitAsync(startupLimit, token).ConfigureAwait(false);
+            if (child.Exit.IsCompleted)
+            {
+                var code = await child.Exit.ConfigureAwait(false);
+                var reason = child.LastError ?? "Reader exited before registering input.";
+                CloseChild(child);
+                Publish(new(ReaderState.Failed, reason, code));
+                return;
+            }
+            await child.Ready.ConfigureAwait(false);
+            Publish(new(ReaderState.Running, "Windows Raw Input registered. Touchpad hardware status is unverified."));
+            _ = ObserveExitAsync(child);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await StopOwnedAsync().ConfigureAwait(false);
+            Publish(new(ReaderState.Stopped, "Reader startup cancelled."));
+        }
+        catch (Exception error)
+        {
+            var detail = owned?.LastError;
+            await StopOwnedAsync().ConfigureAwait(false);
+            Publish(new(ReaderState.Failed, error is TimeoutException
+                ? detail ?? "Reader did not confirm Raw Input registration before the startup timeout."
+                : detail ?? error.Message));
+        }
+    }
+
+    private async Task ObserveExitAsync(IReaderChild child)
+    {
+        int? code = null;
+        string? error = null;
+        try { code = await child.Exit.ConfigureAwait(false); }
+        catch (Exception ex) { error = ex.Message; }
+        await RunExclusiveAsync(() =>
+        {
+            if (ReferenceEquals(owned, child))
+            {
+                var detail = child.LastError ?? error ?? "Reader exited unexpectedly.";
+                CloseChild(child);
+                Publish(new(ReaderState.Failed, detail, code));
+            }
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+    }
+
+    private async Task StopOwnedAsync()
+    {
+        if (owned is not { } child)
+            return;
+        try
+        {
+            if (!child.Exit.IsCompleted)
+            {
+                try { child.RequestStop(); }
+                catch (IOException) { }
+                try { await child.Exit.WaitAsync(shutdownLimit).ConfigureAwait(false); }
+                catch (TimeoutException)
+                {
+                    child.Kill();
+                    await child.Exit.WaitAsync(shutdownLimit).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            if (child.Exit.IsCompleted)
+                CloseChild(child);
+        }
+    }
+
+    private void CloseChild(IReaderChild child)
+    {
+        owned = null;
+        child.Dispose();
+    }
+
+    private void Publish(ReaderStatus next)
+    {
+        Volatile.Write(ref status, next);
+        foreach (EventHandler<ReaderStatus> subscriber in StatusChanged?.GetInvocationList() ?? [])
+        {
+            try { subscriber(this, next); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceError(error.ToString()); }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await lifetime.CancelAsync().ConfigureAwait(false);
+        await operations.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (disposed)
+                return;
+            disposed = true;
+            StatusChanged = null;
+            await StopOwnedAsync().ConfigureAwait(false);
+            Publish(new(ReaderState.Stopped, "Reader is stopped."));
+        }
+        finally { operations.Release(); }
+    }
+}

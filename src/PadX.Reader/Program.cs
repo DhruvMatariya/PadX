@@ -45,6 +45,33 @@ try
         return 0;
     }
 
+    if (args is ["desktop-control-v1"])
+    {
+        if (!Console.IsInputRedirected || !Console.IsOutputRedirected)
+            throw new InvalidOperationException("Desktop control requires redirected input and output.");
+        using var parent = new CancellationTokenSource();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                while (Console.ReadLine() is not null) { }
+                parent.Cancel();
+            }
+            catch (ObjectDisposedException) { }
+            catch (IOException)
+            {
+                try { parent.Cancel(); }
+                catch (ObjectDisposedException) { }
+            }
+        });
+        await LiveSlideControl.RunAsync([], entry =>
+        {
+            if (entry.Kind == "diagnostic")
+                Console.Error.WriteLine(entry.Message);
+        }, parent.Token, () => Console.WriteLine("PADX-READER/1 READY"));
+        return 0;
+    }
+
     if (args is [] or ["capture"] or ["capture", _])
     {
         var path = Path.GetFullPath(args.Length == 2

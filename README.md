@@ -19,13 +19,21 @@ On Windows, `control` loads v2 profiles from `%APPDATA%\PadX\configuration.v2.js
 | `PadX.Core.Tests` | xUnit tests for Core and portable touchpad processing | Core, Input.Processing |
 | `PadX.App.Tests` | xUnit tests for desktop navigation and presentation state | App's portable target |
 
-The desktop shell uses the V2 configuration manager and a single engine. The dashboard shows the configuration-store status and counts profiles, configured zones, zones marked enabled, and configured bindings across the full snapshot. Its read-only touchpad preview shows the default profile. Click a region or use the zone picker to inspect geometry and bindings. Gestures & Actions, Application Profiles, and Settings are navigable placeholders. Live touchpad capture and gesture control run in the console reader. [Dashboard and preview architecture](doc/plan.md#milestone-6b--dashboard-and-touchpad-preview)
+The desktop shell uses the V2 configuration manager and starts a bundled Reader for live touchpad control. The dashboard shows configuration and Reader status, with Start, Stop, and Restart controls. Its read-only preview shows the default profile. Application Profiles and Settings are navigable placeholders. [Reader lifecycle and gesture editor architecture](doc/plan.md#milestone-6d--gestures-actions-and-desktop-reader)
 
 ### Edit touchpad zones
 
 Open **Zone Editor** to add, rename, enable, disable, or delete zones in a draft of the default profile. Select a zone on the map or in the list. Drag its body to move it, drag an edge or corner handle to resize it, or type normalized X, Y, width, and height in **Zone properties**. Coordinates run from 0 to 1 from the top left. New zones use a minimum width and height of 0.02. Existing smaller zones can keep their current dimensions. Press **Esc** during a drag or resize to restore the starting rectangle.
 
 **Apply Changes** validates the draft and updates the desktop engine for subsequent contacts. **Save Changes** persists the applied configuration, so later draft edits remain unapplied. **Reset Draft** discards edits after confirmation and loads the active configuration. If the active configuration changed while editing, reset the draft before applying again. Overlaps are allowed and the editor preserves zone order. [Zone Editor architecture](doc/plan.md#milestone-6c--zone-editor)
+
+### Configure gestures and actions
+
+Open **Gestures & Actions**, choose a default-profile zone, and select a gesture. Choose **Volume**, **Brightness**, or **Unassigned**. An exact slide binding takes precedence over the either-direction binding. Disabling an exact binding blocks that direction, and clearing it lets the either-direction binding take over. Directional slides follow the zone’s long axis. Tap, double tap, and hold can be configured in V2, but the current level runner executes actions on slides.
+
+Leave sensitivity blank to inherit from the zone, profile, global settings, or built-in default, in that order. Sensitivity uses percentage points per usable zone length. Each binding can also set level limits, override feedback, and configure cursor locking subject to the global cursor-lock setting.
+
+**Apply** updates the desktop engine. **Save** writes the applied configuration. Restart Reader from the Dashboard or Gestures & Actions after saving so live gestures use the saved revision.
 
 ## Build and test
 
@@ -50,6 +58,12 @@ dotnet test PadX.sln
 ```
 
 [Windows CI](.github/workflows/ci.yml) builds and tests the solution on `windows-latest`. The `PadX-win-x64` artifact downloads as a ZIP containing the self-contained app. Extract the ZIP on Windows and open `PadX.App.exe`.
+
+Keep the `reader` directory alongside the desktop executable. The Dashboard shows **Running** after Reader confirms Windows Raw Input registration. To verify hardware, confirm the right-edge volume and left-edge brightness slides on an actual Precision Touchpad. Stop and restart Reader from the Dashboard, then close PadX and verify that its child Reader exits. The separate reader artifact and CLI are still available.
+
+```powershell
+dotnet publish src/PadX.App/PadX.App.csproj -c Release -f net10.0-windows -r win-x64 --self-contained true -o artifacts/win-x64
+```
 
 ## Capture live touchpad input on Windows
 

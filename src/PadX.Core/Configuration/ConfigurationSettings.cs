@@ -38,18 +38,28 @@ public enum FeedbackTheme
     System
 }
 
+public enum SensitivitySource { Binding, Zone, Profile, Global, BuiltIn }
+
 /// <summary>Resolves values from a validated configuration without evaluating input or detecting applications.</summary>
 public static class ConfigurationPrecedence
 {
     public static double ResolveSensitivity(GlobalSettings global, ProfileConfiguration profile,
-        ZoneConfiguration zone, GestureBinding binding)
+        ZoneConfiguration zone, GestureBinding binding) =>
+        ResolveSensitivitySetting(global, profile, zone, binding).Value;
+
+    public static (double Value, SensitivitySource Source) ResolveSensitivitySetting(GlobalSettings global,
+        ProfileConfiguration profile, ZoneConfiguration zone, GestureBinding binding)
     {
         var actionId = binding.Action.Type;
-        return binding.Action.Sensitivity ??
-            zone.Sensitivity?.ForAction(actionId) ??
-            profile.Sensitivity?.ForAction(actionId) ??
-            global.Sensitivity.ForAction(actionId) ??
-            SensitivityConfiguration.BuiltInDefault;
+        if (binding.Action.Sensitivity is { } bindingValue)
+            return (bindingValue, SensitivitySource.Binding);
+        if (zone.Sensitivity?.ForAction(actionId) is { } zoneValue)
+            return (zoneValue, SensitivitySource.Zone);
+        if (profile.Sensitivity?.ForAction(actionId) is { } profileValue)
+            return (profileValue, SensitivitySource.Profile);
+        if (global.Sensitivity.ForAction(actionId) is { } globalValue)
+            return (globalValue, SensitivitySource.Global);
+        return (SensitivityConfiguration.BuiltInDefault, SensitivitySource.BuiltIn);
     }
 
     public static FeedbackConfiguration ResolveFeedback(GlobalSettings global, GestureBinding binding) =>

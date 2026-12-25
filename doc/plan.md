@@ -283,7 +283,17 @@ Adding a zone searches for a clear placement, first using the preferred 0.20 by 
 
 `ApplyIfCurrent` compares the draft's baseline snapshot atomically before applying a validated replacement. An external update leaves a dirty draft intact and blocks Apply until Reset reloads the latest snapshot. `SaveIfCurrentAsync` checks that the editor's applied snapshot is still current when the save begins, then uses the existing file store and backup policy. Draft edits never enter the save. A failed apply or save keeps the draft and reports the error.
 
-Milestone 6D can extend the editor with gesture and action binding editing. Application profile management and desktop live input remain separate work.
+### Milestone 6D — Gestures, actions, and desktop Reader
+
+The Gestures & Actions page uses the default profile and reuses the read-only touchpad preview for zone selection. Its draft contains a row for each recognized gesture, the either-direction slide fallback, and the four directional slides. The editor displays which directions fit the zone's long axis. An exact disabled binding suppresses fallback. Removing an exact binding allows the fallback again. The current level action runner executes slides, so configured tap, double-tap, and hold rows are identified as recognition-only for now.
+
+The action selector enumerates the existing level-action registry. Volume and Brightness expose the existing V2 sensitivity, level limits, feedback settings, and cursor-lock override. The sensitivity display and runtime resolver use the same precedence resolver, which checks the binding, zone, profile, global settings, and then the built-in default. The editor uses the snapshot-checked Apply and Save from 6C and keeps its draft when a newer runtime revision arrives.
+
+Windows build and publish stage Reader under `reader/PadX.Reader.exe` relative to `PadX.App.exe`. A self-contained desktop publish also self-contains the Reader and its Windows dependencies. The desktop process manager serializes launch, stop, and restart and owns only the child it starts. Reader control uses a per-user temporary file lease keyed by Windows session, so a current standalone `control` instance and the desktop child cannot both control gestures in the same session.
+
+The internal `desktop-control-v1` child mode uses redirected standard streams. Reader emits `PADX-READER/1 READY` after Raw Input registration and device enumeration. The desktop waits for that signal or exit, with a 15-second startup deadline. Readiness reports registration, while touchpad compatibility and gesture detection require hardware verification. Stderr supplies diagnostics and unexpected exits report their exit code. Restart is explicit and has no automatic retry loop.
+
+On stop, restart, or desktop exit, closing the child's input requests normal cancellation. The child also observes EOF if the desktop terminates. Stop waits up to five seconds before escalating to termination of the owned child and waits again for exit. Standalone `capture`, `replay`, `level`, and `control --config` retain their CLI. Apply affects the desktop engine, while Reader loads saved V2 settings at startup and on restart. The desktop sends lifecycle signals over the private channel and continues to use the configuration manager for persistence.
 
 ## Initial frontend prompt for Codex
 
