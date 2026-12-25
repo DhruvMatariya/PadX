@@ -3,6 +3,7 @@
 [Oo]bj/
 TestResults/
 artifacts/
+/padx-touchpad-*.jsonl
 
 # Local IDE files
 .vs/

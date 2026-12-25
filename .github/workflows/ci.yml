@@ -42,3 +42,16 @@ jobs:
           name: PadX-win-x64
           path: artifacts/win-x64/
           if-no-files-found: error
+
+      - name: Publish Windows x64 touchpad reader
+        run: >
+          dotnet publish src/PadX.Reader/PadX.Reader.csproj --configuration Release
+          --framework net10.0-windows --runtime win-x64 --self-contained true
+          --output artifacts/reader-win-x64
+
+      - name: Upload Windows x64 touchpad reader
+        uses: actions/upload-artifact@v7
+        with:
+          name: PadX-Reader-win-x64
+          path: artifacts/reader-win-x64/
+          if-no-files-found: error
