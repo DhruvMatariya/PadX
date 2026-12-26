@@ -53,6 +53,7 @@
       "additionalProperties": false,
       "properties": {
         "pauseInFullscreen": { "type": "boolean", "default": true },
+        "clipboardHistoryEnabled": { "type": "boolean", "default": false },
         "startInPracticeMode": { "type": "boolean", "default": false },
         "disableReaderAutoStart": { "type": "boolean", "default": false },
         "startMinimized": { "type": "boolean", "default": false },
@@ -134,6 +135,21 @@
       "else": { "properties": { "direction": { "const": "none" } } },
       "allOf": [
         {
+          "if": { "properties": { "action": { "properties": { "type": { "const": "keyboardShortcut" } } } } },
+          "then": { "properties": { "gesture": { "enum": ["tap", "doubleTap"] }, "feedback": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "action": { "properties": { "type": { "const": "clipboardHistory" } } } } },
+          "then": {
+            "required": ["direction"],
+            "properties": {
+              "gesture": { "const": "slide" },
+              "direction": { "enum": ["up", "down"] },
+              "feedback": { "type": "null" }
+            }
+          }
+        },
+        {
           "if": { "required": ["operation"] },
           "then": {
             "required": ["direction"],
@@ -162,12 +178,35 @@
       "additionalProperties": false,
       "required": ["type"],
       "properties": {
-        "type": { "enum": ["brightness", "volume", "none"] },
+        "type": { "enum": ["brightness", "volume", "none", "keyboardShortcut", "clipboardHistory"] },
+        "shortcut": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key"],
+          "properties": {
+            "key": { "pattern": "^([A-Z0-9]|F([1-9]|1[0-9]|2[0-4])|Backspace|Tab|Enter|Escape|Space|PageUp|PageDown|End|Home|Left|Up|Right|Down|Insert|Delete|Plus|Minus|Comma|Period)$", "type": "string" },
+            "modifiers": { "type": "string", "pattern": "^(?!.*(?:Ctrl.*Ctrl|Shift.*Shift|Alt.*Alt|Win.*Win))((Ctrl|Shift|Alt|Win)([+](Ctrl|Shift|Alt|Win)){0,3})?$" }
+          },
+          "not": {
+            "required": ["modifiers"],
+            "anyOf": [
+              { "properties": { "key": { "const": "L" }, "modifiers": { "pattern": "Win" } } },
+              { "properties": { "key": { "const": "Delete" }, "modifiers": { "pattern": "Ctrl.*Alt|Alt.*Ctrl" } } }
+            ]
+          }
+        },
         "sensitivity": { "$ref": "#/$defs/points" },
         "minimum": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
         "maximum": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
         "lockCursor": { "type": ["boolean", "null"] }
-      }
+      },
+      "if": { "properties": { "type": { "const": "keyboardShortcut" } } },
+      "then": { "required": ["shortcut"], "maxProperties": 2 },
+      "else": { "not": { "required": ["shortcut"] } },
+      "allOf": [{
+        "if": { "properties": { "type": { "const": "clipboardHistory" } } },
+        "then": { "properties": { "minimum": false, "maximum": false, "sensitivity": { "minimum": 1, "maximum": 50 } } }
+      }]
     }
   }
 }

@@ -35,17 +35,26 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     public string Behavior { get; }
     public bool HasAction => Action?.Id is not (null or GestureBinding.NoAction);
     public bool BlocksFallback => Action?.Id == GestureBinding.NoAction;
-    public bool ShowLevelSettings => HasAction && IsCompatible && Gesture == GestureKind.Slide;
+    public IReadOnlyList<ActionChoice> Choices { get; }
+    public bool ShowShortcut => Action?.Id == ActionConfig.ShortcutType;
+    public bool ShowClipboard => Action?.Id == ActionConfig.ClipboardType;
+    public string ClipboardNote => global.ClipboardHistoryEnabled ? "Lift to copy. Two fingers cancel." :
+        "Enable Clipboard History gestures in Settings to use this action.";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RowStatus))]
+    private KeyboardShortcut? shortcut;
+    [ObservableProperty] private string clipboardSpeed;
+    public bool ShowLevelSettings => !ShowClipboard && HasAction && IsCompatible && Gesture == GestureKind.Slide;
     public bool ShowOperation => ShowLevelSettings && Direction != GestureDirection.None &&
         Action?.Id is DefaultSlideConfiguration.Volume or DefaultSlideConfiguration.Brightness;
     public LevelOperation[] Operations { get; } = Enum.GetValues<LevelOperation>();
     [ObservableProperty, NotifyPropertyChangedFor(nameof(RowStatus))]
     private LevelOperation operation;
-    public bool IsSavedOnly => Gesture != GestureKind.Slide;
+    public bool IsSavedOnly => Gesture != GestureKind.Slide && !ShowShortcut;
     [ObservableProperty] private string? fallbackStatus;
     public string RowStatus => !IsCompatible ? "Unavailable on this axis" :
         BlocksFallback ? "Unassigned · no action" : !HasAction ? FallbackStatus ?? "No assignment"
         : !Enabled ? $"{Action!.Name} · Disabled"
+        : ShowShortcut ? Shortcut?.ToString() ?? "Record a shortcut"
         : IsSavedOnly ? $"{Action!.Name} · Stored only" : ShowOperation ? $"{Action!.Name} · {Operation}" : $"{Action!.Name} · Enabled";
     private static readonly IReadOnlyList<CursorChoice> CursorOptions = [new("Inherit action default", null), new("On", true), new("Off", false)];
     public IReadOnlyList<CursorChoice> CursorChoices => CursorOptions;
@@ -100,14 +109,22 @@ internal sealed partial class GestureBindingDraft : ObservableObject
         var horizontal = zone.Geometry.Width >= zone.Geometry.Height;
         IsCompatible = ConfigurationValidator.SupportsDirection(gesture, direction, zone.Geometry);
         Behavior = gesture != GestureKind.Slide
-            ? "PadX recognizes this gesture. The current action runner executes level controls on slides only."
+            ? "Level controls work on slides only. Record a shortcut for a tap or double tap."
             : !IsCompatible ? $"This zone locks to its {(horizontal ? "horizontal" : "vertical")} long axis."
             : direction == GestureDirection.None ? "Fallback for either direction along the zone’s long axis."
             : "Choose what this swipe does.";
+        Choices = actions.Where(choice => choice.Id switch
+        {
+            ActionConfig.ShortcutType => gesture is GestureKind.Tap or GestureKind.DoubleTap,
+            ActionConfig.ClipboardType => gesture == GestureKind.Slide && direction is GestureDirection.Up or GestureDirection.Down,
+            _ => true
+        }).ToArray();
+        shortcut = original?.Action.Shortcut;
+        clipboardSpeed = original?.Action.Type == ActionConfig.ClipboardType ? Format(original.Action.Sensitivity) : "";
         action = actions.FirstOrDefault(choice => choice.Id == original?.Action.Type) ?? actions[0];
         operation = original?.Operation ?? GestureBinding.DefaultOperation(direction);
         enabled = original is { IsSuppressed: false } ? original.Enabled : true;
-        sensitivity = Format(original?.Action.Sensitivity);
+        sensitivity = ShowClipboard ? "" : Format(original?.Action.Sensitivity);
         minimum = Format(original?.Action.Minimum);
         maximum = Format(original?.Action.Maximum);
         cursor = CursorChoices.First(choice => choice.Value == original?.Action.LockCursor);
@@ -145,6 +162,9 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     {
         OnPropertyChanged(nameof(HasAction));
         OnPropertyChanged(nameof(BlocksFallback));
+        OnPropertyChanged(nameof(ShowShortcut));
+        OnPropertyChanged(nameof(IsSavedOnly));
+        OnPropertyChanged(nameof(ShowClipboard));
         OnPropertyChanged(nameof(ShowLevelSettings));
         OnPropertyChanged(nameof(ShowOperation));
         OnPropertyChanged(nameof(EffectiveSensitivity));
@@ -166,6 +186,20 @@ internal sealed partial class GestureBindingDraft : ObservableObject
             return null;
         if (BlocksFallback)
             return new(Gesture, new(GestureBinding.NoAction)) { Direction = Direction, Enabled = false };
+
+        if (ShowShortcut)
+        {
+            if (Shortcut?.Valid() != true)
+                error = "Record a valid shortcut.";
+            return new(Gesture, new(id) { Shortcut = Shortcut }) { Enabled = Enabled };
+        }
+        if (ShowClipboard)
+        {
+            if (!TrySensitivity(ClipboardSpeed, out var speed) || speed is < 1 or > 50)
+                error = "Choose a speed between 1 and 50.";
+            return new(Gesture, new(id) { Sensitivity = speed, LockCursor = Cursor?.Value })
+                { Direction = Direction, Enabled = Enabled };
+        }
 
         if (!TrySensitivity(Sensitivity, out var points) ||
             !TryOptionalInteger(Minimum, out var min) || !TryOptionalInteger(Maximum, out var max))

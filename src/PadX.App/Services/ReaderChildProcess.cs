@@ -7,6 +7,7 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
 {
     private readonly Process process;
     private readonly IDisposable? touchPipe;
+    private readonly IDisposable? clipboard;
     private readonly ReaderDiagnosticBuffer diagnostics;
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? lastError;
@@ -36,8 +37,13 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
         start.ArgumentList.Add("desktop-control-v1");
         try { touchPipe = monitor?.Attach(start); }
         catch (Exception error) { diagnostics.Append("desktop", "Touch diagnostics unavailable. " + error.Message); }
+#if WINDOWS
+        clipboard = new WindowsClipboardHost(start);
+#else
+        clipboard = null;
+#endif
         try { process = Process.Start(start) ?? throw new InvalidOperationException("Could not launch PadX Reader."); }
-        catch { touchPipe?.Dispose(); throw; }
+        catch { clipboard?.Dispose(); touchPipe?.Dispose(); throw; }
         diagnostics.Append("desktop", $"Started Reader PID {process.Id}.");
         Exit = ObserveAsync();
     }
@@ -125,6 +131,7 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
     public void Dispose()
     {
         touchPipe?.Dispose();
+        clipboard?.Dispose();
         process.Dispose();
     }
 }

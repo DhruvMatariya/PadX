@@ -1,6 +1,7 @@
 {
   "schemaVersion": 2,
   "global": {
+    "clipboardHistoryEnabled": true,
     "pauseInFullscreen": true,
     "startInPracticeMode": false,
     "cursorLock": { "enabled": true },
@@ -13,7 +14,11 @@
       {
         "geometry": { "id": "left", "x": 0, "y": 0, "w": 0.15, "h": 1 },
         "displayName": "Left edge",
-        "bindings": [{ "gesture": "slide", "action": { "type": "brightness", "sensitivity": 400 } }]
+        "bindings": [
+          { "gesture": "slide", "action": { "type": "brightness", "sensitivity": 400 } },
+          { "gesture": "tap", "action": { "type": "keyboardShortcut", "shortcut": { "modifiers": "Ctrl", "key": "C" } } },
+          { "gesture": "slide", "direction": "down", "action": { "type": "clipboardHistory", "sensitivity": 12 } }
+        ]
       },
       {
         "geometry": { "id": "right", "x": 0.85, "y": 0, "w": 0.15, "h": 1 },

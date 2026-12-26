@@ -44,7 +44,10 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         Profiles = new(dispatcher, SwitchProfile);
         this.application = application ?? new(manager);
         Actions = [new(null, "Use zone default", "",
-            ""), ActionChoice.Unassigned, .. registry.Registrations.Select(ActionChoice.From)];
+            ""), ActionChoice.Unassigned,
+            new(ActionConfig.ShortcutType, "Keyboard Shortcut", "Send keys to the focused app.", "Keyboard"),
+            new(ActionConfig.ClipboardType, "Clipboard History", "Lift to copy.", "Clipboard"),
+            .. registry.Registrations.Select(ActionChoice.From)];
         baseline = manager.GetCurrent();
         Preview.PropertyChanged += OnPreviewChanged;
         manager.ConfigurationChanged += OnConfigurationChanged;
@@ -52,11 +55,14 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     }
 
     public ProfilePicker Profiles { get; }
-    private ProfileConfiguration Profile => ProfilePicker.Find(baseline, Profiles.SelectedId) ?? baseline.DefaultProfile;
+    private string? draftProfileId;
+    private ProfileConfiguration Profile => ProfilePicker.Find(baseline, draftProfileId) ?? baseline.DefaultProfile;
     public string ProfileLabel => ProfileOption.From(Profile, Profile.Id == baseline.DefaultProfile.Id).Label;
 
     internal void FollowProfile(string? id)
     {
+        if (!saving)
+            Observe(manager.GetCurrent());
         if (!IsDirty && !HasConflict && !saving)
             Profiles.SelectedId = id;
     }
@@ -238,8 +244,24 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     {
         if (ReferenceEquals(current, baseline))
             return;
+        if (ProfilePicker.Find(current, draftProfileId) == null)
+        {
+            if (IsDirty && (Profiles.SelectedId == null || !confirmation.Confirm("Profile deleted",
+                "This profile was removed. Discard its unsaved changes and load the default?")))
+            {
+                Profiles.Load(current, draftProfileId!);
+                HasConflict = true;
+                Message = "Deleted profile · unsaved draft only. Reset or select a saved profile to continue.";
+                ReflectState();
+                return;
+            }
+            Reload(current, current.DefaultProfile.Id);
+            Message = "Profile removed. Editing the default profile.";
+            return;
+        }
         if (IsDirty)
         {
+            Profiles.Load(current, draftProfileId!);
             HasConflict = true;
             ReflectState();
         }
@@ -254,6 +276,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         DetachDrafts();
         baseline = snapshot;
         var profile = ProfilePicker.Find(snapshot, profileId ?? Profiles.SelectedId) ?? snapshot.DefaultProfile;
+        draftProfileId = profile.Id;
         Profiles.Load(snapshot, profile.Id);
         foreach (var zone in profile.Zones)
             ReplaceRows(profile, zone);

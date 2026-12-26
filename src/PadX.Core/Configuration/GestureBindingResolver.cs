@@ -21,6 +21,15 @@ public sealed class GestureBindingResolver(LevelActionRegistry registry)
             landingZone.FindBinding(gesture.Gesture, gesture.Direction) is not { Enabled: true, IsSuppressed: false } binding)
             return null;
 
+        if (binding.Action.Type == ActionConfig.ClipboardType)
+        {
+            if (!configuration.Global.ClipboardHistoryEnabled)
+                return null;
+            return new(landingZone.Geometry.Id, gesture.Gesture, gesture.Direction, binding.Action,
+                binding.Action.Sensitivity ?? 12, configuration.Global.Feedback,
+                configuration.Global.CursorLock.Enabled && (binding.Action.LockCursor ?? true)) { ProfileId = profile.Id };
+        }
+
         var sensitivity = ConfigurationPrecedence.ResolveSensitivity(configuration.Global, profile, landingZone, binding);
         var action = binding.Action with
         {

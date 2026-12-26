@@ -16,7 +16,7 @@ Store apps are matched by the Windows application ID when available. Windows may
 
 Each swipe direction has a separate assignment. Earlier V2 shared slides remain effective until overridden. Choose **Use zone default** to inherit a shared action or **Unassigned** to explicitly block it. There is no automatic rewrite of existing profiles.
 
-[Milestone 6H status and Windows verification checklist](doc/windows-6h.md)
+[Milestone 6I status and Windows verification checklist](doc/windows-6i.md)
 
 ## Projects
 
@@ -41,11 +41,17 @@ Open **Zone Editor** to add, rename, enable, disable, or delete zones in a draft
 
 ### Configure gestures and actions
 
-Open **Gestures & Actions**, choose the profile and zone, and select a gesture. **Volume** or **Brightness** on a direction overrides the shared slide. **Unassigned · do nothing** blocks that direction, as does disabling its assignment. Choose **Use zone default** to let the shared slide take over. Tap, double tap, and hold can be stored in V2. Volume and brightness currently run on slides. **Restore Default Assignments** prepares the selected zone’s factory bindings in the draft.
+Open **Gestures & Actions**, choose the profile and zone, and select a gesture. **Volume** or **Brightness** on a direction overrides the shared slide. **Unassigned · do nothing** blocks that direction, as does disabling its assignment. Choose **Use zone default** to let the shared slide take over. Hold assignments remain stored only. Volume and brightness currently run on slides. **Restore Default Assignments** prepares the selected zone’s factory bindings in the draft.
+
+**Tap shortcuts.** Choose **Single tap** or **Double tap → Keyboard Shortcut → Record Shortcut**. Press the combination or use the key picker for combinations intercepted by Windows. Confirm, then **Apply and Save**. A tap sends keys to the focused app after release. With double tap assigned, allow 300 ms for the second release. Practice mode and confirmed Configuration Test suppress actions. Release held modifiers before tapping. Windows can block simulated input into elevated apps.
+
+**Clipboard History.** Use the bundled desktop and Reader on Windows 10 version 2004 or later, including Windows 11. Enable history in Windows Settings → System → Clipboard and enable **Allow Clipboard History gestures** in PadX Settings. Save, then assign **Clipboard History** separately to Slide up and/or Slide down on a vertical zone. Save again. Slide to open the preview, move up for earlier rows or down for later rows, and lift to copy the highlighted text item. Paste yourself with Ctrl+V. Touch with a second finger to cancel. Speed defaults to 12 rows per usable zone length and accepts 1–50. Non-text items are labelled and cannot be selected for copying.
+
+History gestures are off by default. PadX reads Windows history on demand and displays short previews that may contain sensitive text. It keeps no history database and sends no clipboard content to Reader or diagnostics. Windows may deny background access, including when another app has focus. PadX shows a notice and leaves the clipboard alone on denial. Native behavior still needs Windows verification.
 
 For a directional Volume or Brightness slide, choose **Increase** or **Decrease** under **Operation**. For example, on a horizontal zone set Left to Volume / Increase and Right to Volume / Decrease, or swap the two operations. Existing configurations and shared slides use Left and Up to increase, Right and Down to decrease. Reversing during a swipe reverses the current adjustment. Update the desktop and Reader together before using explicit operations.
 
-Leave sensitivity blank to inherit from the zone, profile, global settings, or built-in default, in that order. Sensitivity uses percentage points per usable zone length. Each binding can also set level limits, override feedback, and configure cursor locking subject to the global cursor-lock setting.
+For level controls, leave sensitivity blank to inherit from the zone, profile, global settings, or built-in default, in that order. Sensitivity uses percentage points per usable zone length. Each binding can also set level limits, override feedback, and configure cursor locking subject to the global cursor-lock setting.
 
 **Apply and Save** waits for the desktop-owned Reader to acknowledge the saved revision. If Reader is stopped, the next start loads it. If the file was saved and live sync failed, use **Retry Sync**. The Dashboard provides **Reader diagnostics → Restart Reader** for recovery.
 
@@ -57,7 +63,7 @@ Open **Application Profiles**, search for an app and select it. Choose **New Pro
 
 Names match the foreground executable exactly, ignoring case. Use a browser’s executable to match websites running in it. The manager prevents new duplicate rules. If a loaded V2 file already contains duplicates across profiles, the first enabled match in list order wins. An unknown, inaccessible, or unmatched executable uses the always-enabled default fallback. Disabled profiles stay editable. Deleting a profile requires confirmation and takes effect on Apply.
 
-Clean editors follow the last selected saved profile when navigating between the profile and editing pages. An editor with an unapplied draft keeps its current selection until you apply it or confirm a profile switch. Dashboard always previews the default layout. After an acknowledgement, the next contact uses the newly saved profile configuration. A contact already down finishes using the configuration it started with.
+Applied profiles appear in the selectors without restarting. If a selected profile is removed, clean editors return to the default. Declining to discard a deleted profile’s unsaved edits keeps a detached draft with saving blocked. Clean editors follow the last selected saved profile when navigating between the profile and editing pages. An editor with an unapplied draft keeps its current selection until you apply it or confirm a profile switch. Dashboard always previews the default layout. After an acknowledgement, the next contact uses the newly saved profile configuration. A contact already down finishes using the configuration it started with.
 
 ### Global Settings
 
@@ -91,7 +97,7 @@ dotnet test PadX.sln --configuration Release --no-build
 Run the shell on Windows:
 
 ```sh
-dotnet run --project src/PadX.App/PadX.App.csproj --framework net10.0-windows
+dotnet run --project src/PadX.App/PadX.App.csproj --framework net10.0-windows10.0.19041.0
 ```
 
 Run the platform-independent tests on Windows or macOS:
@@ -105,7 +111,7 @@ dotnet test PadX.sln
 Keep the `reader` directory alongside the desktop executable. The Dashboard shows **Running** after Reader confirms Windows Raw Input registration. To verify hardware, confirm the right-edge volume and left-edge brightness slides on an actual Precision Touchpad. Stop and restart Reader from the Dashboard, then close PadX and verify that its child Reader exits. The separate reader artifact and CLI are still available.
 
 ```powershell
-dotnet publish src/PadX.App/PadX.App.csproj -c Release -f net10.0-windows -r win-x64 --self-contained true -o artifacts/win-x64
+dotnet publish src/PadX.App/PadX.App.csproj -c Release -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained true -o artifacts/win-x64
 ```
 
 ## Capture live touchpad input on Windows

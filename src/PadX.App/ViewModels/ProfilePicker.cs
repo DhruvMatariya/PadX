@@ -16,13 +16,14 @@ internal sealed class ProfilePicker(IUiDispatcher dispatcher, Func<string, bool>
 {
     public IReadOnlyList<ProfileOption> Options { get; private set; } = [];
     private string? currentId;
+    private bool loading;
 
     public string? SelectedId
     {
         get => currentId;
         set
         {
-            if (value is not null && value != currentId && Options.Any(option => option.Id == value) &&
+            if (!loading && value is not null && value != currentId && Options.Any(option => option.Id == value) &&
                 !switchProfile(value))
                 dispatcher.Post(() => OnPropertyChanged(nameof(SelectedId)));
         }
@@ -30,7 +31,8 @@ internal sealed class ProfilePicker(IUiDispatcher dispatcher, Func<string, bool>
 
     public void Load(PadXConfiguration snapshot, string id)
     {
-        currentId = id;
+        loading = true;
+        currentId = Find(snapshot, id)?.Id;
         var options = new[] { ProfileOption.From(snapshot.DefaultProfile, true) }
             .Concat(snapshot.ApplicationProfiles.Select(profile => ProfileOption.From(profile, false))).ToArray();
         if (!Options.SequenceEqual(options))
@@ -39,6 +41,7 @@ internal sealed class ProfilePicker(IUiDispatcher dispatcher, Func<string, bool>
             OnPropertyChanged(nameof(Options));
         }
         OnPropertyChanged(nameof(SelectedId));
+        loading = false;
     }
 
     public static ProfileConfiguration? Find(PadXConfiguration snapshot, string? id) =>

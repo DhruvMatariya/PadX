@@ -66,6 +66,9 @@ internal sealed partial class TestTouchpadViewModel : ObservableObject, IDisposa
             if (SelectedProfile is not { Enabled: true } || SelectedZone is not { Enabled: true } zone)
                 return "Choose an enabled profile and zone.";
             var binding = zone.FindBinding(GestureKind.Slide, Direction);
+            if (binding is { Enabled: true, Action.Type: ActionConfig.ClipboardType })
+                return manager.GetCurrent().Global.ClipboardHistoryEnabled
+                    ? $"Preview · {Direction} would open Clipboard History" : "Clipboard History gestures disabled";
             return binding is { Enabled: true, IsSuppressed: false }
                 ? $"Preview · {Direction} would trigger {binding.Action.Type} · {binding.Operation ?? GestureBinding.DefaultOperation(Direction)}"
                 : "Preview · no enabled action";

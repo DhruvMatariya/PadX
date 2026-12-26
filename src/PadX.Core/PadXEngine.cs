@@ -22,6 +22,10 @@ public sealed class PadXEngine : IPadXEngine
     private bool paused;
     private bool practice;
     private bool? practiceOverride;
+    private Timer? tapTimer;
+    private GestureEvent? deferredTap;
+    private int slideFinger;
+    private double lastSlideY;
     private bool shuttingDown;
     private bool previewRequested;
     private bool previewContact;
@@ -158,7 +162,10 @@ public sealed class PadXEngine : IPadXEngine
             if (!fingersDown)
             {
                 previewContact = previewRequested;
-                practice = previewContact || (practiceOverride ?? requestedContext?.Configuration.Global.StartInPracticeMode ?? false);
+                var nextPractice = previewContact || (practiceOverride ?? requestedContext?.Configuration.Global.StartInPracticeMode ?? false);
+                if (practice != nextPractice)
+                    recognizer.Reset();
+                practice = nextPractice;
                 var suppress = Volatile.Read(ref foregroundFullscreen) &&
                     (requestedContext?.Configuration.Global.PauseInFullscreen ?? config.PauseInFullscreen);
                 if (fullscreenSuppressed != suppress)
@@ -188,10 +195,16 @@ public sealed class PadXEngine : IPadXEngine
                     : recognizer.ProcessFrame(frame, ResolveProfile(process));
                 if (useVersion2 && activeContext is { } context && landingProfile is { } profile && gestures.Count > 0)
                     gestures = ResolveGestures(gestures, context.Configuration, profile, wasSliding);
+                if (useVersion2)
+                    ScheduleTap();
                 if (!practice)
                 {
                     foreach (var gesture in gestures)
                     {
+                        if (useVersion2 && gesture.Gesture is GestureKind.Tap or GestureKind.DoubleTap &&
+                            !previewRequested && !(foregroundFullscreen && config.PauseInFullscreen) &&
+                            recognizer.CancellationReason == null && recognizer.DiagnosticReason == null)
+                            actions.SubmitTap(gesture);
                         if (gesture.Gesture != GestureKind.Slide || (useVersion2 && gesture.ResolvedBinding is null))
                             continue;
 
@@ -212,6 +225,21 @@ public sealed class PadXEngine : IPadXEngine
                         }
                     }
 
+                    if (slideBinding?.Action.Type == ActionConfig.ClipboardType && frame != null)
+                    {
+                        foreach (var finger in frame.Contacts)
+                        {
+                            if (!finger.IsConfident)
+                                continue;
+                            if (!wasSliding && finger.IsTipDown)
+                                slideFinger = finger.Id;
+                            if (finger.Id != slideFinger)
+                                continue;
+                            if (recognizer.SlideCompleted)
+                                actions.FinalMovement(finger.Y - lastSlideY);
+                            lastSlideY = finger.Y;
+                        }
+                    }
                     if (recognizer.IsSlideActive)
                         actions.RefreshCursorLock();
                     else
@@ -226,6 +254,37 @@ public sealed class PadXEngine : IPadXEngine
             FrameReceived?.Invoke(frame);
         foreach (var gesture in gestures)
             GestureFired?.Invoke(gesture);
+    }
+
+    private void ScheduleTap()
+    {
+        var pending = recognizer.PendingTapEvent;
+        if (ReferenceEquals(pending, deferredTap))
+            return;
+        tapTimer?.Dispose();
+        tapTimer = null;
+        deferredTap = pending;
+        if (practice || pending == null || pending.Binding?.Actions is not [{ Shortcut: not null }])
+            return;
+        if (recognizer.CancellationReason != null || recognizer.DiagnosticReason != null)
+        {
+            recognizer.ConfirmPending(pending);
+            return;
+        }
+        tapTimer = new Timer(_ =>
+        {
+            lock (gate)
+            {
+                if (recognizer.ConfirmPending(pending) == null)
+                    return;
+                tapTimer?.Dispose();
+                tapTimer = null;
+                deferredTap = null;
+                if (!shuttingDown && !paused && !practice && !previewRequested &&
+                    !(foregroundFullscreen && config.PauseInFullscreen))
+                    actions.SubmitTap(pending);
+            }
+        }, null, recognizer.TapDelay, Timeout.InfiniteTimeSpan);
     }
 
     private (IReadOnlyList<Zone> Zones, Profile Profile) SelectLandingContext()
@@ -273,7 +332,7 @@ public sealed class PadXEngine : IPadXEngine
             }
             resolved[i] = gesture with
             {
-                Binding = null,
+                Binding = gesture.Gesture == GestureKind.Slide ? null : gesture.Binding,
                 ResolvedBinding = gesture.Gesture == GestureKind.Slide ? slideBinding : null
             };
         }
@@ -319,7 +378,14 @@ public sealed class PadXEngine : IPadXEngine
     public void ReportInputFault()
     {
         lock (gate)
+        {
+            if (slideBinding?.Action.Type == ActionConfig.ClipboardType || deferredTap != null ||
+                (!recognizer.IsSlideActive && recognizer.LandingZone is { } zone &&
+                 landingProfile?.Zones.TryGetValue(zone, out var landing) == true &&
+                 landing.Bindings.Any(b => b.Enabled && b.Action.Type == ActionConfig.ShortcutType)))
+                ResetRecognition("malformed input");
             actions.ReleaseCursorLock("malformed or incomplete input report");
+        }
     }
 
     public void Shutdown()
@@ -333,6 +399,9 @@ public sealed class PadXEngine : IPadXEngine
 
     private void ResetRecognition(string reason)
     {
+        tapTimer?.Dispose();
+        tapTimer = null;
+        deferredTap = null;
         actions.CancelAll(reason);
         slideBinding = null;
         recognizer.Reset();

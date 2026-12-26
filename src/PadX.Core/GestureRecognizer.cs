@@ -15,6 +15,16 @@ public sealed class GestureRecognizer
 
     internal string? DiagnosticReason { get; private set; }
     internal string? LandingZone => active?.Zone.Id;
+    internal GestureEvent? PendingTapEvent => pendingTap?.Event;
+    internal TimeSpan TapDelay => thresholds.DoubleTapInterval;
+    internal GestureEvent? ConfirmPending(GestureEvent expected)
+    {
+        if (!ReferenceEquals(pendingTap?.Event, expected))
+            return null;
+        pendingTap = null;
+        return expected;
+    }
+
     internal bool IsSlideActive => active?.Phase == Phase.SlideLocked;
     internal bool SlideCompleted { get; private set; }
     internal double SlideLockDistance => thresholds.SlideMinMovement;

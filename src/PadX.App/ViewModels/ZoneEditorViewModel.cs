@@ -45,12 +45,15 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     public ReadOnlyObservableCollection<EditableZone> Zones { get; private set; }
     public event Action? PointerEditDiscarded;
     public ProfilePicker Profiles { get; }
-    private ProfileConfiguration? Profile => ProfilePicker.Find(baseline, Profiles.SelectedId);
+    private string? draftProfileId;
+    private ProfileConfiguration? Profile => ProfilePicker.Find(baseline, draftProfileId);
     public string ProfileLabel => Profile is { } profile
         ? ProfileOption.From(profile, profile.Id == baseline.DefaultProfile.Id).Label : "Profile unavailable";
 
     internal void FollowProfile(string? id)
     {
+        if (!saving)
+            ObserveCurrent(manager.GetCurrent());
         if (!IsDirty && !HasConflict && interaction is null && !saving)
             Profiles.SelectedId = id;
     }
@@ -295,8 +298,24 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     {
         if (ReferenceEquals(current, baseline))
             return;
+        if (ProfilePicker.Find(current, draftProfileId) == null)
+        {
+            if (IsDirty && (Profiles.SelectedId == null || !confirmation.Confirm("Profile deleted",
+                "This profile was removed. Discard its unsaved changes and load the default?")))
+            {
+                Profiles.Load(current, draftProfileId!);
+                HasConflict = true;
+                Message = "Deleted profile · unsaved draft only. Reset or select a saved profile to continue.";
+                Refresh();
+                return;
+            }
+            LoadSnapshot(current, current.DefaultProfile.Id);
+            Message = "Profile removed. Editing the default profile.";
+            return;
+        }
         if (IsDirty || interaction is not null)
         {
+            Profiles.Load(current, draftProfileId!);
             HasConflict = true;
             Message = "The active configuration changed. Load the active layout before applying edits.";
             Refresh();
@@ -313,6 +332,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         var profile = ProfilePicker.Find(snapshot, profileId ?? Profiles.SelectedId) ?? snapshot.DefaultProfile;
         var zoneId = Profiles.SelectedId == profile.Id ? SelectedZone?.Geometry.Id : null;
         baseline = snapshot;
+        draftProfileId = profile.Id;
         Profiles.Load(snapshot, profile.Id);
         ReplaceDraft(profile.Zones, zoneId);
         HasConflict = false;
@@ -352,7 +372,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     private void Refresh()
     {
         var draft = DraftSnapshot();
-        var path = ProfilePicker.Path(baseline, Profiles.SelectedId);
+        var path = ProfilePicker.Path(baseline, draftProfileId);
         var inputErrors = zones.Select((zone, index) => (zone.GeometryError, index))
             .Where(item => item.GeometryError is not null)
             .Select(item => new ConfigurationError($"{path}.zones[{item.index}].geometry", item.GeometryError!));

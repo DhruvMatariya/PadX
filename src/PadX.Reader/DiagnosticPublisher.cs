@@ -104,6 +104,11 @@ internal sealed class DiagnosticPublisher : IAsyncDisposable
             history.Add(assignment = "No enabled action for this direction");
             return;
         }
+        if (binding.Action.Type == ActionConfig.ClipboardType)
+        {
+            history.Add(assignment = engine.IsPracticeMode ? "Clipboard History · preview only" : "Clipboard History requested");
+            return;
+        }
         var increase = binding.DeltaMultiplier * gesture.Delta > 0;
         history.Add(assignment = $"{binding.Action.Type} · {(increase ? "Increase" : "Decrease")} · " +
             (engine.IsPracticeMode ? "preview only" : "triggered"));

@@ -34,8 +34,10 @@
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
                     <TextBlock Text="General" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Allow Clipboard History gestures" IsChecked="{Binding ClipboardHistory}" />
+                    <TextBlock Text="Show Windows history only on an assigned swipe. Lift to copy a text item without pasting." Style="{StaticResource BodySecondary}" Margin="0,4,0,10"/>
                     <CheckBox Style="{StaticResource DarkCheckBox}" Content="Start Reader in practice mode" IsChecked="{Binding Practice}" />
-                    <TextBlock Text="Practice mode recognizes gestures without changing levels or locking the cursor."
+                    <TextBlock Text="Practice mode recognizes gestures without running actions or locking the cursor."
                                Style="{StaticResource BodySecondary}" Margin="0,5,0,0" />
                 </StackPanel>
             </Border>

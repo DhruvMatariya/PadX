@@ -29,6 +29,8 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string feedbackHeight = "";
     [ObservableProperty] private bool cursorLock;
     [ObservableProperty] private bool pauseFullscreen;
+    [ObservableProperty] private bool clipboardHistory;
+    partial void OnClipboardHistoryChanged(bool value) => Refresh();
     [ObservableProperty] private bool practice;
     [ObservableProperty] private bool startReader;
     [ObservableProperty] private bool startMinimized;
@@ -170,6 +172,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         FeedbackHeight = settings.Feedback.Height?.ToString(CultureInfo.CurrentCulture) ?? "";
         CursorLock = settings.CursorLock.Enabled;
         PauseFullscreen = settings.PauseInFullscreen;
+        ClipboardHistory = settings.ClipboardHistoryEnabled;
         Practice = settings.StartInPracticeMode;
         StartReader = !settings.DisableReaderAutoStart;
         StartMinimized = settings.StartMinimized;
@@ -195,6 +198,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         var global = baseline.Global with
         {
             Sensitivity = new(b, v), CursorLock = baseline.Global.CursorLock with { Enabled = CursorLock },
+            ClipboardHistoryEnabled = ClipboardHistory,
             PauseInFullscreen = PauseFullscreen, StartInPracticeMode = Practice,
             DisableReaderAutoStart = !StartReader, StartMinimized = StartMinimized,
             Feedback = new()

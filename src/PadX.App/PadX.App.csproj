@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+    <TargetFrameworks>net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
   </PropertyGroup>
@@ -17,7 +17,7 @@
     <ProjectReference Include="../PadX.Core/PadX.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <ProjectReference Include="../PadX.Actions/PadX.Actions.csproj" />
     <ProjectReference Include="../PadX.Reader/PadX.Reader.csproj" ReferenceOutputAssembly="false" />
@@ -30,7 +30,7 @@
     <InternalsVisibleTo Include="PadX.App.Tests" />
   </ItemGroup>
 
-  <Target Name="CopyDesktopReader" AfterTargets="Build" Condition="'$(TargetFramework)' == 'net10.0-windows'">
+  <Target Name="CopyDesktopReader" AfterTargets="Build" Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
     <MSBuild Projects="../PadX.Reader/PadX.Reader.csproj" Targets="GetTargetPath"
              Properties="Configuration=$(Configuration);TargetFramework=net10.0-windows;RuntimeIdentifier=$(RuntimeIdentifier)">
       <Output TaskParameter="TargetOutputs" ItemName="DesktopReaderTarget" />
@@ -44,7 +44,7 @@
           SkipUnchangedFiles="true" />
   </Target>
 
-  <Target Name="PublishDesktopReader" AfterTargets="Publish" Condition="'$(TargetFramework)' == 'net10.0-windows'">
+  <Target Name="PublishDesktopReader" AfterTargets="Publish" Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
     <PropertyGroup>
       <DesktopReaderPublishDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)', 'reader'))</DesktopReaderPublishDir>
     </PropertyGroup>

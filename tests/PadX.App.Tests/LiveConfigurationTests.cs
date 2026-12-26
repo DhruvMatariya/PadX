@@ -621,6 +621,95 @@ public sealed class LiveConfigurationTests
         Assert.False(monitor.Preview);
     }
 
+    [Fact]
+    public async Task NewProfileIsSelectableBeforePostedNotificationsAndPersistsItsOwnActions()
+    {
+        await using var fixture = new Fixture();
+        var dispatcher = new InlineDispatcher();
+        using var dashboard = new DashboardViewModel(fixture.Manager, dispatcher);
+        using var settings = new SettingsViewModel(fixture.Manager, dispatcher, fixture.Confirmation);
+        settings.ClipboardHistory = true;
+        await settings.ApplySettingsCommand.ExecuteAsync(null);
+        Assert.True(fixture.Manager.GetCurrent().Global.ClipboardHistoryEnabled);
+        var queued = new QueuedDispatcher();
+        using var editor = new GesturesViewModel(fixture.Manager, queued, fixture.Confirmation,
+            new LevelActionRegistry([new("brightness", _ => throw new NotSupportedException()),
+                new("volume", _ => throw new NotSupportedException())]), fixture.Controls, fixture.Application);
+        var navigation = new ShellNavigation(dashboard, fixture.Zones, editor, fixture.Profiles, settings);
+        navigation.Selected = navigation.Destinations[3];
+        var id = await AddProfile(fixture.Profiles, "Editor", "editor.exe");
+        navigation.Selected = navigation.Destinations[2];
+        Assert.Contains(editor.Profiles.Options, item => item.Id == id);
+        Assert.Equal(id, editor.Profiles.SelectedId);
+        Assert.Equal("Left edge", editor.Preview.SelectedZone!.Name);
+        queued.Drain();
+        var row = editor.Bindings.Single(b => b.Gesture == GestureKind.Tap);
+        row.Action = row.Choices.Single(a => a.Id == ActionConfig.ShortcutType);
+        Assert.False(editor.ApplyChangesCommand.CanExecute(null));
+        row.Shortcut = new("S", "Ctrl+Shift");
+        var up = editor.Bindings.Single(b => b.Direction == GestureDirection.Up);
+        up.Action = up.Choices.Single(a => a.Id == ActionConfig.ClipboardType);
+        up.ClipboardSpeed = "15";
+        Assert.True(editor.ApplyChangesCommand.CanExecute(null));
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
+        queued.Drain();
+        navigation.Selected = navigation.Destinations[1];
+        Assert.Equal(id, fixture.Zones.Profiles.SelectedId);
+        Assert.Equal("Left edge", fixture.Zones.Zones[0].Name);
+        var persisted = (await new ConfigurationService(new FileConfigurationStorage(fixture.DirectoryPath)).LoadAsync()).Configuration!;
+        var profile = Assert.Single(persisted.ApplicationProfiles);
+        Assert.Equal(id, profile.Id);
+        Assert.True(persisted.Global.ClipboardHistoryEnabled);
+        Assert.Equal(15, profile.Zones[0].FindBinding(GestureKind.Slide, GestureDirection.Up)!.Action.Sensitivity);
+        Assert.Contains(profile.Zones[0].Bindings, b => b.Action.Shortcut?.ToString() == "Ctrl+Shift+S");
+        editor.Profiles.SelectedId = persisted.DefaultProfile.Id;
+        Assert.Null(editor.Bindings.Single(b => b.Gesture == GestureKind.Tap).Shortcut);
+        editor.Profiles.SelectedId = id;
+        Assert.Equal("Ctrl+Shift+S", editor.Bindings.Single(b => b.Gesture == GestureKind.Tap).RowStatus);
+        fixture.Profiles.DeleteProfileCommand.Execute(null);
+        await fixture.Profiles.ApplyChangesCommand.ExecuteAsync(null);
+        queued.Drain();
+        Assert.Equal(persisted.DefaultProfile.Id, editor.Profiles.SelectedId);
+        Assert.Equal(persisted.DefaultProfile.Id, fixture.Zones.Profiles.SelectedId);
+        Assert.DoesNotContain(editor.Profiles.Options, item => item.Id == id);
+        Assert.DoesNotContain(fixture.Zones.Profiles.Options, item => item.Id == id);
+    }
+
+    [Fact]
+    public async Task ExternalChangesRefreshBothPickersWithoutDiscardingDrafts()
+    {
+        await using var fixture = new Fixture();
+        var zones = fixture.Zones;
+        var editor = fixture.Editor;
+        zones.Zones[0].Name = "Unsaved";
+        var row = editor.Bindings.Single(b => b.Gesture == GestureKind.Tap);
+        row.Action = row.Choices.Single(a => a.Id == ActionConfig.ShortcutType);
+        row.Shortcut = new("V", "Win");
+        var id = await AddProfile(fixture.Profiles, "Writer", "write.exe");
+        Assert.Contains(zones.Profiles.Options, item => item.Id == id);
+        Assert.Contains(editor.Profiles.Options, item => item.Id == id);
+        Assert.True(editor.HasConflict && zones.HasConflict);
+        Assert.Equal("Unsaved", zones.Zones[0].Name);
+        Assert.Equal("Win+V", editor.Bindings.Single(b => b.Gesture == GestureKind.Tap).RowStatus);
+        zones.Profiles.SelectedId = id;
+        editor.Profiles.SelectedId = id;
+        zones.Zones[0].Name = "Keep me";
+        fixture.Confirmation.Accept = false;
+        Assert.Equal(ConfigurationStatus.Success, fixture.Manager.Apply(fixture.Manager.GetCurrent() with { ApplicationProfiles = [] }).Status);
+        Assert.Null(zones.Profiles.SelectedId);
+        Assert.Equal("Keep me", zones.Zones[0].Name);
+        Assert.False(zones.ApplyChangesCommand.CanExecute(null));
+        Assert.Equal(fixture.Manager.GetCurrent().DefaultProfile.Id, editor.Profiles.SelectedId);
+    }
+
+    private sealed class QueuedDispatcher : IUiDispatcher
+    {
+        private readonly Queue<Action> queue = new();
+        public void Post(Action callback) => queue.Enqueue(callback);
+        public void Drain() { while (queue.TryDequeue(out var action)) action(); }
+        public Task InvokeAsync(Action action, CancellationToken token) { action(); return Task.CompletedTask; }
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("padx-live-sync-");

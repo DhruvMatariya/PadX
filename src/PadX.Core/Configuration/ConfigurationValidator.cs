@@ -182,6 +182,24 @@ public static class ConfigurationValidator
             binding.Action?.Type is not (DefaultSlideConfiguration.Volume or DefaultSlideConfiguration.Brightness)))
             errors.Add(new(path + ".operation", "Increase and decrease require a directional volume or brightness slide."));
 
+        if (binding.Action?.Type == ActionConfig.ShortcutType)
+        {
+            if (binding.Gesture is not (GestureKind.Tap or GestureKind.DoubleTap) ||
+                binding.Action.Shortcut?.Valid() != true || binding.Feedback != null ||
+                binding.Action != new ActionConfig(ActionConfig.ShortcutType) { Shortcut = binding.Action.Shortcut })
+                errors.Add(new(path + ".action", "Choose a valid shortcut for a tap or double tap."));
+            return;
+        }
+        if (binding.Action?.Shortcut != null)
+            errors.Add(new(path + ".action.shortcut", "Only keyboard actions accept a shortcut."));
+        if (binding.Action?.Type == ActionConfig.ClipboardType)
+        {
+            if (binding.Gesture != GestureKind.Slide || binding.Direction is not (GestureDirection.Up or GestureDirection.Down) ||
+                binding.Feedback != null || binding.Action.Minimum != null || binding.Action.Maximum != null ||
+                binding.Action.Sensitivity is { } speed && (!double.IsFinite(speed) || speed < 1 || speed > 50))
+                errors.Add(new(path + ".action", "Clipboard History requires a vertical swipe and sensitivity from 1 to 50."));
+            return;
+        }
         if (binding.IsSuppressed)
         {
             if (binding.Enabled || binding.Action != new ActionConfig(GestureBinding.NoAction) || binding.Feedback is not null)

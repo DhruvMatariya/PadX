@@ -25,7 +25,8 @@ internal static class LiveSlideControl
         await using var overlay = new LevelOverlayHost(Console.Error.WriteLine);
         var history = new TouchHistory();
         await using var runner = new SlideActionRunner(WindowsLevelControls.CreateRegistry(Console.WriteLine),
-            error => { history.Add("Action failed · " + error.Message); Console.Error.WriteLine(error.Message); }, Console.Error.WriteLine, cursorLock, overlay.Publish);
+            error => { history.Add("Action failed · " + error.Message); Console.Error.WriteLine(error.Message); }, Console.Error.WriteLine, cursorLock, overlay.Publish)
+        { GestureActions = new WindowsGestureActions(history) };
         await using var foreground = managed || version2?.ApplicationProfiles.Any(profile => profile.Enabled) == true
             ? new WindowsForegroundApplication(Console.Error.WriteLine) : null;
         var engine = version1 is not null ? new PadXEngine(version1, runner) : new PadXEngine(version2!, runner, foreground);
@@ -50,6 +51,11 @@ internal static class LiveSlideControl
                 var mode = engine.IsPracticeMode ? "Practice" : "Control";
                 var profile = gesture.ResolvedBinding?.ProfileId is { } profileId
                     ? $" [{profileId}]" : "";
+                if (action.Type == ActionConfig.ClipboardType)
+                {
+                    Console.WriteLine($"{mode}{profile}: {gesture.ZoneId} {gesture.Direction} → Clipboard History.");
+                    return;
+                }
                 Console.WriteLine($"{mode}{profile}: {gesture.ZoneId} {gesture.Direction} → {action.Type} " +
                     $"(sensitivity {action.Sensitivity?.ToString("G") ?? "default"}, bounds {action.Minimum ?? 0}–{action.Maximum ?? 100}%, " +
                     $"cursor lock {gesture.ResolvedBinding?.LockCursor.ToString() ?? "V1 policy"}).");

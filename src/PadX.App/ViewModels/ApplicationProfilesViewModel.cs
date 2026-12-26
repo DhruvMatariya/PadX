@@ -257,6 +257,8 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     internal void FollowProfile(string? id)
     {
         EnsureDiscovery();
+        if (!saving)
+            Observe(manager.GetCurrent());
         if (!IsDirty && !HasConflict)
             SelectedProfile = Profiles.FirstOrDefault(item => item.Profile.Id == id);
     }
@@ -446,6 +448,37 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             return;
         if (IsDirty)
         {
+            // Keep local creations, edits and pending rules. Reflect external additions and removals
+            // without resurrecting profiles deleted in this draft.
+            var items = new List<ProfileListItem>();
+            foreach (var item in Profiles)
+            {
+                var saved = ProfilePicker.Find(current, item.Profile.Id);
+                var original = ProfilePicker.Find(baseline, item.Profile.Id);
+                if (item.IsFallback || saved != null || original == null)
+                {
+                    items.Add(item);
+                    continue;
+                }
+                if ((original != item.Profile || item.PendingRule.Length > 0) &&
+                    !confirmation.Confirm("Profile deleted", $"Discard unsaved changes to {item.Profile.DisplayName}?"))
+                {
+                    // Keep an unsaved copy separate from the deleted identity. Conflicts cannot be applied.
+                    var copy = new ProfileListItem(item.Profile with { Id = $"app-{Guid.NewGuid():N}",
+                        DisplayName = item.Profile.DisplayName + " (unsaved copy)" }) { PendingRule = item.PendingRule };
+                    items.Add(copy);
+                }
+            }
+            foreach (var profile in current.ApplicationProfiles)
+                if (ProfilePicker.Find(baseline, profile.Id) == null && items.All(item => item.Profile.Id != profile.Id))
+                    items.Add(new(profile));
+            if (!Profiles.SequenceEqual(items))
+            {
+                if (selectedProfile != null && !items.Contains(selectedProfile))
+                    selectedProfile = items[0];
+                Profiles = items;
+                NotifySelection();
+            }
             HasConflict = true;
             Refresh();
         }

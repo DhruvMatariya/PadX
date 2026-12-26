@@ -29,6 +29,8 @@ public sealed record PadXConfiguration(
 
 public sealed record GlobalSettings
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ClipboardHistoryEnabled { get; init; }
     public bool PauseInFullscreen { get; init; } = true;
     public bool StartInPracticeMode { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]

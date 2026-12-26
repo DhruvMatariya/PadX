@@ -1,0 +1,142 @@
+using System.IO.Pipes;
+using PadX.App.Services;
+using Xunit;
+
+namespace PadX.App.Tests;
+
+public sealed class ClipboardSelectionTests
+{
+    private sealed class Immediate : IUiDispatcher
+    {
+        public void Post(Action action) => action();
+        public Task InvokeAsync(Action action, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            action();
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReaderPipeCarriesOnlyStatusAndClosesOnDisconnectOrCommit(bool commit)
+    {
+        var source = new History { Entries = [new("sensitive text", true, new object()), new("other text", true, new object())] };
+        ClipboardSelection? displayed = null;
+        var visible = false;
+        var session = new ClipboardSession(new Immediate(), source, selection =>
+        {
+            displayed = selection;
+            visible = true;
+        }, () => visible = false, _ => throw new InvalidOperationException());
+        var name = $"padx-{Guid.NewGuid():N}";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var connected = server.WaitForConnectionAsync(timeout.Token);
+        Task running;
+        using (var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await client.ConnectAsync(timeout.Token);
+            await connected;
+            running = session.RunAsync(server, timeout.Token);
+            using var reader = new StreamReader(client);
+            using var writer = new StreamWriter(client) { AutoFlush = true };
+            await writer.WriteLineAsync("OPEN");
+            Assert.Equal("OK", await reader.ReadLineAsync(timeout.Token));
+            Assert.True(visible);
+            await writer.WriteLineAsync("MOVE 1");
+            Assert.Equal("OK", await reader.ReadLineAsync(timeout.Token));
+            Assert.Equal(1, displayed!.Index);
+            if (commit)
+            {
+                await writer.WriteLineAsync("COMMIT 0");
+                Assert.Equal("OK", await reader.ReadLineAsync(timeout.Token));
+            }
+        }
+        await running.WaitAsync(timeout.Token);
+        Assert.False(visible);
+        Assert.Empty(displayed!.Entries);
+        Assert.Same(commit ? source.Entries[0].Native : null, source.Selected);
+    }
+
+    private sealed class History : IHistorySource
+    {
+        public HistoryResult ReadStatus = HistoryResult.Ready;
+        public HistoryResult WriteStatus = HistoryResult.Ready;
+        public List<HistoryEntry> Entries = [];
+        public object? Selected;
+        public Exception? Error;
+        public Task<(HistoryResult, IReadOnlyList<HistoryEntry>)> ReadAsync(CancellationToken token) =>
+            Error != null ? throw Error : Task.FromResult<(HistoryResult, IReadOnlyList<HistoryEntry>)>((ReadStatus, Entries));
+        public HistoryResult Select(object item)
+        {
+            if (WriteStatus == HistoryResult.Ready)
+                Selected = item;
+            return WriteStatus;
+        }
+    }
+
+    [Fact]
+    public async Task FractionalMovementReversesAtBoundsAndCommitsOriginalNativeItem()
+    {
+        var source = new History();
+        for (var i = 0; i < 5; i++)
+            source.Entries.Add(new(HistoryEntry.Shorten(new string('x', 200)), true, new object()));
+        using var session = new ClipboardSelection(source);
+        Assert.Equal(HistoryResult.Ready, await session.OpenAsync(default));
+        Assert.Equal(2, session.Index);
+        Assert.Equal(73, session.Entries[0].Preview.Length);
+        session.Move(-.2, false);
+        Assert.Equal(2, session.Index);
+        session.Move(-1, false);
+        Assert.Equal(1, session.Index);
+        session.Move(-10, false);
+        Assert.Equal(0, session.Index);
+        session.Move(-9, false);
+        Assert.Equal(1, session.Index);
+        session.Move(9, false);
+        Assert.Equal(4, session.Index);
+        Assert.Null(source.Selected);
+        Assert.Equal(HistoryResult.Ready, session.Move(8, true));
+        Assert.Same(source.Entries[3].Native, source.Selected);
+        Assert.Empty(session.Entries);
+    }
+
+    [Fact]
+    public async Task ErrorsAndDisabledOrEmptyHistoryCannotCommit()
+    {
+        var source = new History();
+        using var session = new ClipboardSelection(source);
+        Assert.Equal(HistoryResult.Empty, await session.OpenAsync(default));
+        source.ReadStatus = HistoryResult.Disabled;
+        Assert.Equal(HistoryResult.Disabled, await session.OpenAsync(default));
+        source.Error = new UnauthorizedAccessException("private clipboard preview");
+        Assert.Equal(HistoryResult.Denied, await session.OpenAsync(default));
+        source.Error = new IOException("private clipboard preview");
+        Assert.Equal(HistoryResult.Failed, await session.OpenAsync(default));
+        Assert.Equal(HistoryResult.Failed, session.Move(0, true));
+        Assert.Null(source.Selected);
+    }
+
+    [Fact]
+    public async Task DisconnectUnsupportedAndDeletedItemsNeverReplaceTheClipboard()
+    {
+        var source = new History { Entries = [new("Image", false, new object()), new("Text", true, new object())] };
+        using var disconnected = new ClipboardSelection(source);
+        await disconnected.OpenAsync(default);
+        disconnected.Move(1, false);
+        disconnected.Dispose();
+        Assert.Empty(disconnected.Entries);
+        Assert.Equal(HistoryResult.Failed, disconnected.Move(1, true));
+        using var unsupported = new ClipboardSelection(source);
+        await unsupported.OpenAsync(default);
+        Assert.Equal(HistoryResult.Unsupported, unsupported.Move(0, true));
+        using var deleted = new ClipboardSelection(source);
+        source.WriteStatus = HistoryResult.Deleted;
+        await deleted.OpenAsync(default);
+        Assert.Equal(HistoryResult.Deleted, deleted.Move(1, true));
+        Assert.Null(source.Selected);
+    }
+}

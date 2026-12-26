@@ -126,12 +126,21 @@
                     <TextBlock Text="{Binding Behavior}" Style="{StaticResource BodySecondary}" Margin="0,4,0,10" />
                     <StackPanel IsEnabled="{Binding IsCompatible}">
                         <TextBlock Text="Action" Style="{StaticResource BodySecondary}" />
-                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding DataContext.Actions, ElementName=Page}" DisplayMemberPath="Name"
+                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Choices}" DisplayMemberPath="Name"
                                   SelectedItem="{Binding Action, Mode=TwoWay}" AutomationProperties.Name="Action" Margin="0,4,0,6" />
                         <TextBlock Text="{Binding RowStatus}" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" />
                         <WrapPanel Visibility="{Binding HasAction, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,8">
                             <CheckBox Style="{StaticResource DarkCheckBox}" Content="Enable assignment" IsChecked="{Binding Enabled}" Margin="0,0,12,6" />
                         </WrapPanel>
+                        <WrapPanel Visibility="{Binding ShowShortcut, Converter={StaticResource VisibleWhen}}" Margin="0,8">
+                            <Button Content="Record Shortcut" Click="RecordShortcut" Style="{StaticResource PrimaryButton}" Margin="0,0,6,4"/>
+                            <Button Content="Clear" Click="ClearShortcut" Style="{StaticResource DarkButton}" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                        <StackPanel Visibility="{Binding ShowClipboard, Converter={StaticResource VisibleWhen}}" Margin="0,8">
+                            <TextBlock Text="{Binding ClipboardNote}" Style="{StaticResource BodySecondary}"/>
+                            <TextBlock Text="Items per swipe (default 12)" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                            <TextBox Text="{Binding ClipboardSpeed, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Clipboard speed" Style="{StaticResource DarkTextInput}" Padding="6"/>
+                        </StackPanel>
                         <StackPanel Visibility="{Binding ShowLevelSettings, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
                             <StackPanel Visibility="{Binding ShowOperation, Converter={StaticResource VisibleWhen}}">
                                 <TextBlock Text="Operation" Style="{StaticResource BodySecondary}" />

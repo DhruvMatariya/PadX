@@ -17,6 +17,24 @@ public sealed class SlideActionRunner : IAsyncDisposable
     private readonly ICursorLock? cursorLock;
     private readonly Action<LevelFeedback>? feedback;
     public event Action<string, int>? LevelApplied;
+    public IGestureActions? GestureActions { get; init; }
+
+    internal void SubmitTap(GestureEvent gesture)
+    {
+        if (gesture.Binding?.Actions is not [{ Type: ActionConfig.ShortcutType, Shortcut: { } shortcut }] ||
+            !shortcut.Valid() || GestureActions == null)
+            return;
+        lock (gate)
+        {
+            if (disposed)
+                return;
+            var tap = new Slide((gesture.StartedAt, gesture.ContactId, gesture.ZoneId), gesture.Binding.Actions[0],
+                1, 1, 1, 0, 100, null, diagnostic, LevelFeedback.DefaultSettings);
+            outstanding.Add(tap);
+            queue.Writer.TryWrite(tap);
+        }
+    }
+
     private Slide? active;
     private bool disposed;
 
@@ -63,7 +81,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
             if (config is null)
                 return;
 
-            var sensitivity = config.Sensitivity ?? SensitivityConfiguration.BuiltInDefault;
+            var sensitivity = resolved?.Sensitivity ?? config.Sensitivity ?? SensitivityConfiguration.BuiltInDefault;
             var minimum = config.Minimum ?? 0;
             var maximum = config.Maximum ?? 100;
             if (!double.IsFinite(sensitivity) || sensitivity <= 0 ||
@@ -80,6 +98,13 @@ public sealed class SlideActionRunner : IAsyncDisposable
             // The first event contains the displacement used to lock. Start level changes on the next sample.
             queue.Writer.TryWrite(slide);
         }
+    }
+
+    internal void FinalMovement(double delta)
+    {
+        lock (gate)
+            if (active?.Type == ActionConfig.ClipboardType && double.IsFinite(delta))
+                active.Execute(delta);
     }
 
     /// <summary>Completes the active slide, optionally discarding its pending adjustments.</summary>
@@ -146,20 +171,46 @@ public sealed class SlideActionRunner : IAsyncDisposable
         {
             try
             {
-                await RunSlideAsync(slide).ConfigureAwait(false);
+                if (slide.Cancelled)
+                    continue;
+                if (slide.Action.Shortcut is { } shortcut)
+                    GestureActions!.Send(shortcut);
+                else if (slide.Type == ActionConfig.ClipboardType)
+                    await NavigateAsync(slide).ConfigureAwait(false);
+                else
+                    await RunSlideAsync(slide).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (slide.Cancelled)
+            {
             }
             catch (Exception ex)
             {
                 slide.End(cancel: true, "action failed");
-                try { reportError(new InvalidOperationException($"PadX {slide.Type} action failed: {ex.Message}", ex)); }
+                var failure = slide.Type == ActionConfig.ClipboardType
+                    ? new InvalidOperationException("Clipboard History action failed. Check PadX and Windows Clipboard History settings.")
+                    : new InvalidOperationException($"PadX {slide.Type} action failed: {ex.Message}", ex);
+                try { reportError(failure); }
                 catch (Exception) { /* A diagnostic subscriber cannot stop the worker. */ }
             }
             finally
             {
                 lock (gate)
                     outstanding.Remove(slide);
+                slide.Cancellation?.Dispose();
             }
         }
+    }
+
+    private async Task NavigateAsync(Slide slide)
+    {
+        var token = slide.Cancellation!.Token;
+        slide.TryAcquireCursorLock();
+        var actions = GestureActions ?? throw new InvalidOperationException("Clipboard History is unavailable.");
+        await using var session = await actions.OpenClipboardAsync(token).ConfigureAwait(false);
+        await foreach (var signal in slide.Signals.ReadAllAsync(token).ConfigureAwait(false))
+            await session.MoveAsync(slide.Offset, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        await session.CommitAsync(slide.Offset, token).ConfigureAwait(false);
     }
 
     private async Task RunSlideAsync(Slide slide)
@@ -231,6 +282,10 @@ public sealed class SlideActionRunner : IAsyncDisposable
         {
             SingleReader = true
         });
+        public CancellationTokenSource? Cancellation { get; } =
+            action.Type == ActionConfig.ClipboardType ? new() : null;
+        private double offset;
+        public double Offset { get { lock (gate) return offset; } }
         private Adjustment? pending;
         private bool ended;
         private bool cancelled;
@@ -257,6 +312,12 @@ public sealed class SlideActionRunner : IAsyncDisposable
                 if (ended)
                     return;
 
+                if (Cancellation != null)
+                {
+                    offset += delta / usableTravel * sensitivity;
+                    signals.Writer.TryWrite(true);
+                    return;
+                }
                 var points = Math.Clamp(deltaMultiplier * delta / usableTravel * sensitivity, -100, 100);
                 pending = pending is { } batch
                     ? batch.Append(points, Minimum, Maximum)
@@ -327,10 +388,12 @@ public sealed class SlideActionRunner : IAsyncDisposable
             {
                 ended = true;
                 ReleaseCursorLock(reason);
-                if (cancel)
+                if (cancel && !cancelled)
                 {
                     pending = null;
                     cancelled = true;
+                    if (Cancellation != null)
+                        _ = Cancellation.CancelAsync();
                 }
                 signals.Writer.TryComplete();
             }

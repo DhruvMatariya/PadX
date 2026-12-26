@@ -343,6 +343,20 @@ The response requests live or preview behavior. Reader latches preview alongside
 
 [Implementation status and Windows checklist](windows-6h.md)
 
+### Milestone 6I — Profile synchronization, tap shortcuts and Clipboard History
+
+The configuration manager remains authoritative. On applied changes and navigation the editors read its latest snapshot, refreshing picker options separately from their edit baseline. Binding during list replacement cannot initiate a profile switch. Clean views reload by stable ID. Conflicting drafts block saves until a confirmed switch or reload. The desktop and Reader use the existing revision acknowledgement for V2, including the new optional settings. Update the pair together.
+
+The recognizer pairs taps using the first landing’s projected profile and enabled bindings. A keyboardShortcut action stores a key and optional plus-separated modifiers. A pending shortcut has one timer for the existing double-tap interval. Under the engine lock either the next frame or the timer consumes that pending event. Cancellation, pause and shutdown invalidate pending work. Confirmed shortcuts run on the same serialized worker as level actions. Reader checks held keys, uses SendInput and releases injected keys in reverse order on partial failure. OS-reserved shortcuts and elevated processes may prevent delivery.
+
+The clipboardHistory action is allowed on vertical directional slides only, gated by global.clipboardHistoryEnabled. Initial lock opens the session and consumes the lock displacement. Each subsequent signed Y delta, including the release sample, contributes delta / usable zone height × sensitivity rows. Reader coalesces updates by sending the running offset. Desktop starts at the middle row (upper middle for even counts), adds changes in offset to a fractional index, clamps to the list and rounds to the nearest row. Reversal stays in the same session. Only COMMIT selects an item. Cancellation closes the session pipe.
+
+The WPF target uses Windows SDK projections for build 19041. The [history API](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.datatransfer.clipboard.gethistoryitemsasync) was introduced in Windows 10 version 1809. The desktop targets version 2004 and later. The [Clipboard class documentation](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.datatransfer.clipboard) describes UI-thread and focus requirements. The STA WPF Dispatcher runs IsHistoryEnabled, GetHistoryItemsAsync, preview extraction and SetHistoryItemAsContent with the original history item. The click-through overlay does not request focus. Windows may deny access from the background. The service surfaces disabled, denied, empty, deleted, unsupported and failed outcomes without trying to activate the app.
+
+Each managed Reader gets a unique current-user pipe. Only OPEN, MOVE, COMMIT, numeric offsets and status replies travel on it. The existing diagnostics pipe remains separate. Preview strings are limited to 72 characters plus ellipsis. Selection disposal and overlay cleanup drop native references and preview rows, including after disconnection. PadX does not subscribe to clipboard changes or persist clipboard data. Standalone Reader has no clipboard host.
+
+[Implementation status and Windows checklist](windows-6i.md)
+
 ## Initial frontend prompt for Codex
 
 > Read this guide. Create IEdgePadEngine, its data types and a FakeEngine that emits sample touches. Then build EdgePad.App in WPF with MVVM: the editor screen, settings screen and tray menu, using only the interface. Keep styles in one resource dictionary so they are easy to change.
