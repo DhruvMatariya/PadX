@@ -5,6 +5,7 @@ using PadX.App.Services;
 using PadX.App.ViewModels;
 using PadX.App.Views;
 using PadX.Core;
+using PadX.Core.Configuration;
 
 namespace PadX.App;
 
@@ -27,10 +28,17 @@ public partial class App : Application
             var dashboard = services.GetRequiredService<DashboardViewModel>();
             MainWindow = services.GetRequiredService<MainWindow>();
             MainWindow.Closed += OnMainWindowClosed;
-            MainWindow.Show();
             configurationLoad = dashboard.InitializeAsync(lifetime.Token);
+            await configurationLoad;
+            if (stopping)
+                return;
+            var preferences = services.GetRequiredService<IPadXConfigurationManager>().GetCurrent().Global;
+            if (preferences.StartMinimized)
+                MainWindow.WindowState = WindowState.Minimized;
+            MainWindow.Show();
             var reader = services.GetRequiredService<IReaderProcessManager>();
-            await Task.WhenAll(configurationLoad, reader.StartAsync(lifetime.Token));
+            if (!preferences.DisableReaderAutoStart)
+                await reader.StartAsync(lifetime.Token);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception error)

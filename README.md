@@ -29,11 +29,26 @@ Open **Zone Editor** to add, rename, enable, disable, or delete zones in a draft
 
 ### Configure gestures and actions
 
-Open **Gestures & Actions**, choose a default-profile zone, and select a gesture. The page offers slide directions that fit the selected zone and shows when a direction uses the shared slide assignment. Choose **Volume**, **Brightness**, or **Unassigned**. Disabling a direction-specific assignment blocks it, and clearing it lets the shared slide assignment take over. Tap, double tap, and hold can be stored in V2. Volume and brightness currently run on slides. **Restore Default Assignments** prepares the selected zone’s factory bindings in the draft. A custom zone has no factory bindings, so restoring clears its assignments after confirmation.
+Open **Gestures & Actions**, choose a default-profile zone, and select a gesture. **Volume** or **Brightness** on a direction overrides the shared slide. **Unassigned · do nothing** blocks that direction, as does disabling its assignment. Choose **No override** to let the shared slide take over. Tap, double tap, and hold can be stored in V2. Volume and brightness currently run on slides. **Restore Default Assignments** prepares the selected zone’s factory bindings in the draft.
 
 Leave sensitivity blank to inherit from the zone, profile, global settings, or built-in default, in that order. Sensitivity uses percentage points per usable zone length. Each binding can also set level limits, override feedback, and configure cursor locking subject to the global cursor-lock setting.
 
 **Apply** updates the desktop engine. **Save** writes the applied configuration. Restart Reader from the Dashboard or Gestures & Actions after saving so live gestures use the saved revision.
+
+### Global Settings
+
+Settings covers brightness and volume sensitivity, on-screen feedback, cursor lock, fullscreen auto-pause, practice mode, and desktop launch preferences. Apply and Save work the same way as in the editors. Reset Draft reloads the applied values. Restore Global Defaults prepares the built-in global values and keeps profiles and assignments. Reader reloads hardware settings on restart. Opening minimized and starting Reader automatically apply the next time PadX opens. PadX loads saved settings on every launch.
+
+With fullscreen auto-pause on, the foreground fullscreen window blocks new gestures. A gesture in progress can finish. Leave fullscreen and lift your finger before starting another gesture. Dashboard displays the pause reason. The desktop confirms the saved configuration revision when Reader starts.
+
+### Windows verification for Milestone 6E
+
+1. Extract the whole Windows x64 publish output, including `reader/`. Open PadX. At normal, maximized, and minimum widths, visit Dashboard, Zone Editor, Gestures & Actions, Application Profiles, and Settings. Check button and dropdown contrast, dialog readability, tab focus, and that controls stay within the window.
+2. In Zone Editor, move a zone, Reset Draft, and verify the original draft position. Apply and save a custom layout, then use Restore Default Zones. Check that the factory layout appears in the draft and takes effect only after Apply and Save.
+3. In a normal foreground window without a separate application profile, verify default left Up and Down adjust brightness. Assign only **left Up → Volume**, switch zones and back, then Apply, Save, and restart Reader. Confirm the restart notice clears. Swipe up and down with fresh contacts. Up must change Windows master volume and Down must still change brightness. Select explicit Unassigned for Up and repeat. Then select No override and repeat. Check the right zone separately.
+4. Enable feedback and cursor lock and compare both overlays with the Windows volume and brightness values. Check that the pointer releases on lift and on cancellation.
+5. Enable fullscreen auto-pause, save, and restart. In a browser, use F11 to enter and exit fullscreen. New gestures should be suppressed in fullscreen, a slide underway should finish, and fresh contacts should resume after exit. Switch foreground apps and repeat on a second display if available. Check the Dashboard pause reason on a second display without changing focus, or inspect the transition in Reader diagnostics after switching back.
+6. Verify manual Start, Stop, and Restart. Disable automatic Reader start and enable minimized launch, then Apply and Save. Close PadX and confirm its Reader exits. Reopen and check that PadX starts minimized and Reader stays stopped until started manually. Restore the launch settings after the test.
 
 For a missing volume adjustment, open **Dashboard → Reader diagnostics** and select **Refresh Reader output** after swiping. Check the saved configuration path, the zone and direction selected at slide lock, and the endpoint name and requested versus observed master-volume levels. The overlay uses the observed level. A device may keep its current level for small requests, particularly if it uses coarse steps.
 

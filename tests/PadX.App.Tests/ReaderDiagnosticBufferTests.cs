@@ -1,5 +1,6 @@
 using PadX.App.Services;
 using PadX.App.ViewModels;
+using PadX.Core.Configuration;
 using Xunit;
 
 namespace PadX.App.Tests;
@@ -43,6 +44,25 @@ public sealed class ReaderDiagnosticBufferTests
         Assert.False(reader.NeedsRestart);
     }
 
+    [Fact]
+    public async Task RunningReaderAcknowledgesTheExactSavedConfiguration()
+    {
+        var manager = new StubReader();
+        using var reader = new ReaderControlsViewModel(manager, new InlineDispatcher(), new ReaderDiagnosticBuffer());
+        var defaults = PadXConfiguration.CreateDefault();
+        var saved = defaults with { Global = defaults.Global with { StartInPracticeMode = true } };
+        reader.MarkConfigurationSaved(saved);
+        var restarting = reader.RestartCommand.ExecuteAsync(null);
+        manager.Finish(ReaderState.Running, ConfigurationRevision.Compute(defaults));
+        await restarting;
+        Assert.True(reader.NeedsRestart);
+
+        restarting = reader.RestartCommand.ExecuteAsync(null);
+        manager.Finish(ReaderState.Running, ConfigurationRevision.Compute(saved));
+        await restarting;
+        Assert.False(reader.NeedsRestart);
+    }
+
     private sealed class StubReader : IReaderProcessManager
     {
         private TaskCompletionSource? loading;
@@ -56,9 +76,9 @@ public sealed class ReaderDiagnosticBufferTests
             return loading.Task;
         }
 
-        public void Finish(ReaderState state)
+        public void Finish(ReaderState state, string? revision = null)
         {
-            Status = new(state, "");
+            Status = new(state, "") { LoadedRevision = revision };
             StatusChanged?.Invoke(this, Status);
             loading!.SetResult();
         }

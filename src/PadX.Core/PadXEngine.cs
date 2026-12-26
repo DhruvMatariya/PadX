@@ -17,6 +17,8 @@ public sealed class PadXEngine : IPadXEngine
     private GestureRecognizer recognizer;
     private IReadOnlyList<Zone> recognizerZones;
     private bool fingersDown;
+    private bool foregroundFullscreen;
+    private bool fullscreenSuppressed;
     private bool paused;
     private bool practice;
     private bool shuttingDown;
@@ -108,6 +110,15 @@ public sealed class PadXEngine : IPadXEngine
         IReadOnlyList<GestureEvent> gestures = [];
         lock (gate)
         {
+            if (!fingersDown)
+            {
+                var suppress = Volatile.Read(ref foregroundFullscreen) &&
+                    (requestedContext?.Configuration.Global.PauseInFullscreen ?? config.PauseInFullscreen);
+                if (fullscreenSuppressed != suppress)
+                    recognizer.Reset();
+                fullscreenSuppressed = suppress;
+            }
+
             var useVersion2 = requestedContext is not null && (activeContext is not null || !fingersDown);
             if (!fingersDown && !useVersion2)
             {
@@ -122,7 +133,7 @@ public sealed class PadXEngine : IPadXEngine
             if (frame?.Contacts is { } contacts)
                 fingersDown = contacts.Any(contact => contact.IsTipDown);
 
-            if (!paused && !shuttingDown)
+            if (!paused && !fullscreenSuppressed && !shuttingDown)
             {
                 var wasSliding = recognizer.IsSlideActive;
                 gestures = useVersion2
@@ -227,6 +238,9 @@ public sealed class PadXEngine : IPadXEngine
             ResetRecognition(paused ? "paused" : "resumed");
         }
     }
+
+    /// <summary>Queues the foreground fullscreen state for the next contact, without interrupting the current gesture.</summary>
+    public void SetForegroundFullscreen(bool active) => Volatile.Write(ref foregroundFullscreen, active);
 
     public void SetPracticeMode(bool on)
     {

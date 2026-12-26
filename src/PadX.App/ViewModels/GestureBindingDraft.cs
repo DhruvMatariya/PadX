@@ -8,6 +8,8 @@ namespace PadX.App.ViewModels;
 
 internal sealed record ActionChoice(string? Id, string Name, string Description, string Category)
 {
+    public static ActionChoice Unassigned { get; } =
+        new(GestureBinding.NoAction, "Unassigned · do nothing", "Blocks this gesture, including any shared slide action.", "");
     public string Display => Id is null ? Name : $"{Category} · {Name}";
 
     public static ActionChoice From(LevelActionRegistration registration) => registration.Id switch
@@ -31,19 +33,21 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     public string Label { get; }
     public bool IsCompatible { get; }
     public string Behavior { get; }
-    public bool HasAction => Action?.Id is not null;
+    public bool HasAction => Action?.Id is not (null or GestureBinding.NoAction);
+    public bool BlocksFallback => Action?.Id == GestureBinding.NoAction;
     public bool ShowLevelSettings => HasAction && IsCompatible && Gesture == GestureKind.Slide;
     public bool IsSavedOnly => Gesture != GestureKind.Slide;
     [ObservableProperty] private string? fallbackStatus;
     public string RowStatus => !IsCompatible ? "Unavailable on this axis" :
-        !HasAction ? FallbackStatus ?? "Unassigned" : !Enabled ? $"{Action!.Name} · Disabled"
+        BlocksFallback ? "Unassigned · no action" : !HasAction ? FallbackStatus ?? "No assignment"
+        : !Enabled ? $"{Action!.Name} · Disabled"
         : IsSavedOnly ? $"{Action!.Name} · Stored only" : $"{Action!.Name} · Enabled";
     private static readonly IReadOnlyList<CursorChoice> CursorOptions = [new("Inherit action default", null), new("On", true), new("Off", false)];
     public IReadOnlyList<CursorChoice> CursorChoices => CursorOptions;
     public FeedbackPosition[] FeedbackPositions { get; } = Enum.GetValues<FeedbackPosition>();
     public FeedbackTheme[] FeedbackThemes { get; } = Enum.GetValues<FeedbackTheme>();
 
-    [ObservableProperty] private ActionChoice? action;
+    private ActionChoice action;
     [ObservableProperty] private bool enabled;
     [ObservableProperty] private string sensitivity;
     [ObservableProperty] private string minimum;
@@ -56,6 +60,17 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     [ObservableProperty] private FeedbackPosition feedbackPosition;
     [ObservableProperty] private FeedbackTheme feedbackTheme;
     [ObservableProperty] private CursorChoice cursor;
+
+    public ActionChoice? Action
+    {
+        get => action;
+        set
+        {
+            // A selector can transiently clear its selection during rebinding. The named choices encode edits.
+            if (value is not null && SetProperty(ref action, value))
+                OnActionChanged();
+        }
+    }
 
     public GestureBindingDraft(GlobalSettings global, ProfileConfiguration profile, ZoneConfiguration zone,
         GestureKind gesture, GestureDirection direction, IReadOnlyList<ActionChoice> actions)
@@ -83,7 +98,7 @@ internal sealed partial class GestureBindingDraft : ObservableObject
             ? "PadX recognizes this gesture. The current action runner executes level controls on slides only."
             : !IsCompatible ? $"This zone locks to its {(horizontal ? "horizontal" : "vertical")} long axis."
             : direction == GestureDirection.None ? "Fallback for either direction along the zone’s long axis."
-            : "This assignment is selected when a slide starts in this direction. A disabled assignment blocks the shared slide action.";
+            : "This direction overrides the shared slide. Unassigned and disabled assignments block it.";
         action = actions.FirstOrDefault(choice => choice.Id == original?.Action.Type) ?? actions[0];
         enabled = original?.Enabled ?? true;
         sensitivity = Format(original?.Action.Sensitivity);
@@ -104,7 +119,7 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     {
         get
         {
-            if (Action?.Id is not { } id || !TrySensitivity(Sensitivity, out var points))
+            if (!HasAction || Action?.Id is not { } id || !TrySensitivity(Sensitivity, out var points))
                 return "";
             var template = new GestureBinding(Gesture, new ActionConfig(id) { Sensitivity = points });
             var effective = ConfigurationPrecedence.ResolveSensitivitySetting(global, profile, zone, template);
@@ -120,9 +135,10 @@ internal sealed partial class GestureBindingDraft : ObservableObject
         ? "Cursor locking is available while an eligible slide runs."
         : "Global cursor lock is off. This binding’s override has no effect until it is enabled.";
 
-    partial void OnActionChanged(ActionChoice? value)
+    private void OnActionChanged()
     {
         OnPropertyChanged(nameof(HasAction));
+        OnPropertyChanged(nameof(BlocksFallback));
         OnPropertyChanged(nameof(ShowLevelSettings));
         OnPropertyChanged(nameof(EffectiveSensitivity));
         OnPropertyChanged(nameof(RowStatus));
@@ -134,13 +150,15 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     partial void OnCustomFeedbackChanged(bool value) => OnPropertyChanged(nameof(FeedbackInheritance));
 
     [RelayCommand]
-    private void ClearAssignment() => Action = null;
+    private void ClearAssignment() => Action = ActionChoice.Unassigned;
 
     public GestureBinding? Build(out string? error)
     {
         error = null;
         if (Action?.Id is not { } id)
             return null;
+        if (BlocksFallback)
+            return new(Gesture, new(GestureBinding.NoAction)) { Direction = Direction, Enabled = false };
 
         if (!TrySensitivity(Sensitivity, out var points) ||
             !TryOptionalInteger(Minimum, out var min) || !TryOptionalInteger(Maximum, out var max))

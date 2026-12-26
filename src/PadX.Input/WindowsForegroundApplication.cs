@@ -5,7 +5,7 @@ using PadX.Core;
 namespace PadX.Input;
 
 /// <summary>Caches the foreground window owner's executable outside the touch input thread.</summary>
-public sealed class WindowsForegroundApplication : IForegroundApplicationProvider, IAsyncDisposable
+public sealed partial class WindowsForegroundApplication : IForegroundApplicationProvider, IAsyncDisposable
 {
     private const uint ForegroundEvent = 0x0003;
     private const uint RefreshMessage = 0x8001;

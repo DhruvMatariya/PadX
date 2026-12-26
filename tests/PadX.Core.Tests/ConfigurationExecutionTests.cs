@@ -75,6 +75,43 @@ public sealed class ConfigurationExecutionTests
         Assert.Equal(new LevelFeedback(type, 60), await hardware.NextFeedback());
     }
 
+    [Fact]
+    public async Task FullscreenFinishesActiveSlideAndResumesOnlyAfterSuppressedContactLifts()
+    {
+        var hardware = new Hardware();
+        await using var runner = hardware.CreateRunner();
+        var engine = new PadXEngine(PadXConfiguration.CreateDefault(), runner);
+        var gestures = new List<GestureEvent>();
+        engine.GestureFired += gestures.Add;
+        engine.ProcessFrame(Frame(0, .08, .60));
+        engine.ProcessFrame(Frame(20, .08, .55));
+        engine.SetForegroundFullscreen(true);
+        engine.ProcessFrame(Frame(40, .08, .53));
+        engine.ProcessFrame(Frame(60, .08, .53, false));
+        Assert.Equal(("brightness", 60), await hardware.NextWrite());
+        var count = gestures.Count;
+        engine.ProcessFrame(Frame(100, .08, .60));
+        engine.ProcessFrame(Frame(120, .08, .55));
+        engine.SetForegroundFullscreen(false);
+        engine.ProcessFrame(Frame(140, .08, .50));
+        engine.ProcessFrame(Frame(160, .08, .50, false));
+        Assert.Equal(count, gestures.Count);
+        Slide(engine, 200, .08);
+        Assert.Equal(("brightness", 60), await hardware.NextWrite());
+    }
+
+    [Fact]
+    public async Task DisabledFullscreenPreferenceDoesNotSuppressNewContacts()
+    {
+        var cfg = PadXConfiguration.CreateDefault();
+        var hardware = new Hardware();
+        await using var runner = hardware.CreateRunner();
+        var engine = new PadXEngine(cfg with { Global = cfg.Global with { PauseInFullscreen = false } }, runner);
+        engine.SetForegroundFullscreen(true);
+        Slide(engine, 0, .08);
+        Assert.Equal(("brightness", 60), await hardware.NextWrite());
+    }
+
     [Theory]
     [InlineData(GestureDirection.Up, -1, 51, 57, 60)]
     [InlineData(GestureDirection.Down, 1, 49, 43, 40)]

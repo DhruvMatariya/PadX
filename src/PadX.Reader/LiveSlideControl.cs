@@ -19,7 +19,8 @@ internal static class LiveSlideControl
         using var current = Process.GetCurrentProcess();
         using var lease = AcquireControlLease(current.SessionId);
         var version1 = path is null ? null : ReadConfig(path);
-        var version2 = path is null ? await LoadVersion2Async() : null;
+        var managed = parentStopping.CanBeCanceled;
+        var version2 = path is null ? await LoadVersion2Async(managed) : null;
         await using var cursorLock = new WindowsCursorLock(Console.Error.WriteLine);
         await using var overlay = new LevelOverlayHost(Console.Error.WriteLine);
         await using var runner = new SlideActionRunner(WindowsLevelControls.CreateRegistry(Console.WriteLine),
@@ -30,6 +31,8 @@ internal static class LiveSlideControl
         practice |= version2?.Global.StartInPracticeMode ?? false;
         engine.SetPaused(paused);
         engine.SetPracticeMode(practice);
+        if (managed && version2 is not null)
+            Console.WriteLine($"PADX-READER/1 CONFIG {ConfigurationRevision.Compute(version2)}");
 
         (DateTimeOffset Start, int Contact, string Zone)? lastSlide = null;
         engine.GestureFired += gesture =>
@@ -92,6 +95,10 @@ internal static class LiveSlideControl
         });
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(parentStopping);
+        var watchFullscreen = (version2?.Global.PauseInFullscreen ?? version1?.PauseInFullscreen) == true && !paused;
+        var fullscreen = watchFullscreen ? WatchFullscreenAsync(engine, managed, practice, cancellation.Token) : Task.CompletedTask;
+        if (managed && (paused || practice && !watchFullscreen))
+            Console.WriteLine($"PADX-READER/1 PAUSE {(paused ? "MANUAL" : "PRACTICE")}");
         ConsoleCancelEventHandler stop = (_, e) =>
         {
             e.Cancel = true;
@@ -110,11 +117,36 @@ internal static class LiveSlideControl
         }
         finally
         {
+            cancellation.Cancel();
+            await fullscreen;
             if (watchesConsole)
                 Console.CancelKeyPress -= stop;
             engine.Shutdown();
             await cursorLock.DisposeAsync();
             await overlay.DisposeAsync();
+        }
+    }
+
+    private static async Task WatchFullscreenAsync(PadXEngine engine, bool managed, bool practice, CancellationToken token)
+    {
+        try
+        {
+            await WindowsForegroundApplication.WatchFullscreenAsync(active =>
+            {
+                engine.SetForegroundFullscreen(active);
+                if (managed)
+                    Console.WriteLine($"PADX-READER/1 PAUSE {(active ? "FULLSCREEN" : practice ? "PRACTICE" : "NONE")}");
+                else if (active)
+                    Console.WriteLine("Fullscreen detected. New gestures pause until fullscreen ends.");
+            }, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            engine.SetForegroundFullscreen(false);
+            if (managed)
+                Console.WriteLine("PADX-READER/1 PAUSE UNAVAILABLE");
+            Console.Error.WriteLine($"Fullscreen detection stopped: {error.Message}");
         }
     }
 
@@ -133,11 +165,11 @@ internal static class LiveSlideControl
         }
     }
 
-    private static async Task<PadXConfiguration> LoadVersion2Async()
+    private static async Task<PadXConfiguration> LoadVersion2Async(bool managed)
     {
         FileConfigurationStorage store;
         try { store = FileConfigurationStorage.ForCurrentUser(); }
-        catch (InvalidOperationException ex)
+        catch (InvalidOperationException ex) when (!managed)
         {
             Console.Error.WriteLine($"Using in-memory defaults: {ex.Message}");
             return PadXConfiguration.CreateDefault();
@@ -146,6 +178,9 @@ internal static class LiveSlideControl
         var startup = await RuntimeConfiguration.LoadAsync(new ConfigurationService(store));
         var result = startup.StoreResult;
         Console.WriteLine($"V2 configuration: {result.Status} · {store.PrimaryPath}");
+        if (managed && result.Status is not (ConfigurationStatus.Success or ConfigurationStatus.Recovered or ConfigurationStatus.NotFound))
+            throw new InvalidOperationException($"Reader could not load saved settings ({result.Status}): " +
+                (result.Diagnostics.FirstOrDefault()?.Message ?? store.PrimaryPath));
         foreach (var profile in startup.Configuration.ApplicationProfiles.Prepend(startup.Configuration.DefaultProfile))
             foreach (var zone in profile.Zones)
                 Console.WriteLine($"Configured [{profile.Id}] {zone.Geometry.Id} ({(zone.Enabled && profile.Enabled ? "enabled" : "disabled")}): " +

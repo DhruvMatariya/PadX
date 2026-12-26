@@ -167,7 +167,13 @@ public static class ConfigurationValidator
         else if (!gestures.Add((binding.Gesture, binding.Direction)))
             errors.Add(new(path, "This gesture and direction are already bound in the zone."));
 
-        ValidateAction(binding.Action, path + ".action", errors);
+        if (binding.IsSuppressed)
+        {
+            if (binding.Enabled || binding.Action != new ActionConfig(GestureBinding.NoAction) || binding.Feedback is not null)
+                errors.Add(new(path, "An explicitly unassigned gesture must be disabled and cannot have action settings."));
+        }
+        else
+            ValidateAction(binding.Action, path + ".action", errors);
         if (binding.Feedback is { } feedback)
             ValidateFeedback(feedback, path + ".feedback", errors);
     }

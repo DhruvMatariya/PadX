@@ -4,7 +4,16 @@ internal enum ReaderState { Stopped, Starting, Running, Restarting, Failed, Shut
 
 internal sealed record ReaderStatus(ReaderState State, string Detail, int? ExitCode = null)
 {
+    public string? LoadedRevision { get; init; }
+    public string? PauseReason { get; init; }
     public string Label => State == ReaderState.ShuttingDown ? "Shutting down" : State.ToString();
+}
+
+internal interface IReaderRuntimeInfo
+{
+    string? LoadedRevision { get; }
+    string? PauseReason { get; }
+    event Action? RuntimeChanged;
 }
 
 internal interface IReaderProcessManager
@@ -94,6 +103,8 @@ internal sealed class ReaderProcessManager(
             }
 
             var child = owned = launch(path);
+            if (child is IReaderRuntimeInfo runtime)
+                runtime.RuntimeChanged += OnRuntimeChanged;
             await Task.WhenAny(child.Ready, child.Exit).WaitAsync(startupLimit, token).ConfigureAwait(false);
             if (child.Exit.IsCompleted)
             {
@@ -104,7 +115,7 @@ internal sealed class ReaderProcessManager(
                 return;
             }
             await child.Ready.ConfigureAwait(false);
-            Publish(new(ReaderState.Running, "Windows Raw Input registered. Touchpad hardware status is unverified."));
+            Publish(RunningStatus(child));
             _ = ObserveExitAsync(child);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -121,6 +132,20 @@ internal sealed class ReaderProcessManager(
                 : detail ?? error.Message));
         }
     }
+
+    private void OnRuntimeChanged() => _ = RunExclusiveAsync(() =>
+    {
+        if (owned is { } child && !child.Exit.IsCompleted && Status.State == ReaderState.Running)
+            Publish(RunningStatus(child));
+        return Task.CompletedTask;
+    });
+
+    private static ReaderStatus RunningStatus(IReaderChild child) =>
+        new(ReaderState.Running, "Windows Raw Input registered. Touchpad hardware status is unverified.")
+        {
+            LoadedRevision = (child as IReaderRuntimeInfo)?.LoadedRevision,
+            PauseReason = (child as IReaderRuntimeInfo)?.PauseReason
+        };
 
     private async Task ObserveExitAsync(IReaderChild child)
     {
@@ -168,6 +193,8 @@ internal sealed class ReaderProcessManager(
     private void CloseChild(IReaderChild child)
     {
         owned = null;
+        if (child is IReaderRuntimeInfo runtime)
+            runtime.RuntimeChanged -= OnRuntimeChanged;
         child.Dispose();
     }
 

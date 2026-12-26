@@ -301,6 +301,14 @@ Reset Draft reloads the latest applied snapshot. Restore Default Zones stages th
 
 Gestures & Actions separates zone selection, gesture choice, and action details. Available slide directions use the same axis check as V2 validation. Directional rows show whether they use the shared slide action. Configured taps and holds are stored without live level controls, and slide-only settings are hidden for those rows. Restore Default Assignments changes only the selected zone's draft. After a save in either editor, a shared desktop notice remains until Reader successfully starts or restarts against that saved revision.
 
+### Milestone 6E — Gesture reliability and global settings
+
+V2 distinguishes a missing directional override, a disabled assignment, and a deliberately unassigned direction. The last case serializes as a disabled binding with action type `none`. The resolver stops at that exact binding, so the shared slide cannot run. Existing V2 files remain valid. Older binaries cannot read the new marker or non-default launch properties, so the desktop and Reader should be updated together. Startup options are omitted from serialized configurations when they have their built-in values.
+
+Global Settings uses the same snapshot-checked Apply and Save as the other editors. Its factory restore changes only `global`. Reader reports a fingerprint of the validated V2 snapshot it loaded, and the desktop compares it to the saved revision before clearing the restart notice. A bundled Reader with an unusable saved store reports failure, preserving the distinction between a missing file on first launch and a failed load of user settings.
+
+Fullscreen sampling runs off the Raw Input loop. It checks visible bounds of the current foreground window against its monitor, excludes the desktop and maximized captioned windows, and samples same-window mode changes. Detection is geometric, so an application whose visible window covers its monitor may be treated as fullscreen. The engine latches suppression at contact boundaries. A slide already in progress can complete and releases its cursor lease normally. New contacts in fullscreen are ignored until lift, including when fullscreen ends while a suppressed contact is down.
+
 ## Initial frontend prompt for Codex
 
 > Read this guide. Create IEdgePadEngine, its data types and a FakeEngine that emits sample touches. Then build EdgePad.App in WPF with MVVM: the editor screen, settings screen and tray menu, using only the interface. Keep styles in one resource dictionary so they are easy to change.

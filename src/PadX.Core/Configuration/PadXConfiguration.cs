@@ -31,6 +31,10 @@ public sealed record GlobalSettings
 {
     public bool PauseInFullscreen { get; init; } = true;
     public bool StartInPracticeMode { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DisableReaderAutoStart { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StartMinimized { get; init; }
     public CursorLockSettings CursorLock { get; init; } = new();
     public SensitivityConfiguration Sensitivity { get; init; } = new();
     public FeedbackConfiguration Feedback { get; init; } = new();
@@ -65,6 +69,9 @@ public sealed record ZoneConfiguration(Zone Geometry, string DisplayName, IReadO
 
 public sealed record GestureBinding(GestureKind Gesture, ActionConfig Action)
 {
+    public const string NoAction = "none";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsSuppressed => Action?.Type == NoAction;
     public bool Enabled { get; init; } = true;
     /// <summary>None represents either direction for a slide and is required for other gestures.</summary>
     public GestureDirection Direction { get; init; }

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Threading.Channels;
 using PadX.App.Services;
 using PadX.App.ViewModels;
 using PadX.Core;
@@ -133,7 +134,8 @@ public sealed class GesturesEditorTests
         Assert.Contains("Disabled", up.RowStatus);
         Assert.Null(up.FallbackStatus);
         up.ClearAssignmentCommand.Execute(null);
-        Assert.Contains("Brightness", up.RowStatus);
+        Assert.Equal("Unassigned · no action", up.RowStatus);
+        Assert.Null(up.FallbackStatus);
 
         var tap = editor.VisibleBindings.Single(row => row.Gesture == GestureKind.Tap);
         tap.Action = editor.Actions.Single(choice => choice.Id == "volume");
@@ -163,6 +165,76 @@ public sealed class GesturesEditorTests
         editor.Preview.SelectedZone = editor.Preview.Zones[1];
         Assert.Equal("12", Row(editor, GestureDirection.None).Minimum);
         Assert.True(editor.IsDirty);
+    }
+
+    [Theory]
+    [InlineData(GestureDirection.Up, "inherit", "brightness", "brightness")]
+    [InlineData(GestureDirection.Up, "volume", "volume", "brightness")]
+    [InlineData(GestureDirection.Up, "unassigned", null, "brightness")]
+    [InlineData(GestureDirection.Up, "disabled", null, "brightness")]
+    [InlineData(GestureDirection.Down, "volume", "brightness", "volume")]
+    public async Task ReaderStartupUsesSavedLeftDirectionalAssignmentsAfterSwitchingZones(GestureDirection direction,
+        string choice, string? upAction, string? downAction)
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        var row = Row(editor, direction);
+        if (choice is "volume" or "disabled")
+        {
+            row.Action = editor.Actions.Single(action => action.Id == "volume");
+            row.Enabled = choice != "disabled";
+        }
+        else if (choice == "unassigned")
+            row.ClearAssignmentCommand.Execute(null);
+
+        editor.Preview.SelectedZone = editor.Preview.Zones[1];
+        editor.Preview.SelectedZone = editor.Preview.Zones[0];
+        Assert.Same(row, Row(editor, direction));
+        if (choice != "inherit")
+        {
+            editor.ApplyChangesCommand.Execute(null);
+            await editor.SaveChangesCommand.ExecuteAsync(null);
+        }
+
+        var readerStartup = await RuntimeConfiguration.LoadAsync(fixture.Service);
+        Assert.Equal(choice == "inherit" ? ConfigurationStatus.NotFound : ConfigurationStatus.Success, readerStartup.StoreResult.Status);
+        Assert.Equal(ConfigurationRevision.Compute(fixture.Manager.GetCurrent()), ConfigurationRevision.Compute(readerStartup.Configuration));
+        var writes = Channel.CreateUnbounded<string>();
+        var expected = new[] { upAction, downAction, "volume" }.OfType<string>().ToArray();
+        var actual = new List<string>();
+        await using (var runner = new SlideActionRunner(action => new TestLevel(() => writes.Writer.TryWrite(action)),
+                         error => writes.Writer.TryWrite(error.Message)))
+        {
+            var engine = new PadXEngine(readerStartup.Configuration, runner);
+            Slide(engine, 0, -.05);
+            Slide(engine, 150, .05);
+            Slide(engine, 300, -.05, x: .9);
+            for (var i = 0; i < expected.Length; i++)
+                actual.Add(await writes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        while (writes.Reader.TryRead(out var write))
+            actual.Add(write);
+        Assert.Equal(expected, actual);
+    }
+
+    private static void Slide(PadXEngine engine, int offset, double direction, double x = .08)
+    {
+        var start = DateTimeOffset.UnixEpoch.AddMilliseconds(offset);
+        engine.ProcessFrame(new(start, [new(1, x, .5, true, true)]));
+        engine.ProcessFrame(new(start.AddMilliseconds(20), [new(1, x, .5 + direction, true, true)]));
+        engine.ProcessFrame(new(start.AddMilliseconds(40), [new(1, x, .5 + direction * 1.5, true, true)]));
+        engine.ProcessFrame(new(start.AddMilliseconds(60), [new(1, x, .5 + direction * 1.5, false, true)]));
+    }
+
+    private sealed class TestLevel(Action write) : ILevelControl
+    {
+        public int ReadLevel() => 50;
+        public LevelChange SetLevel(int percent)
+        {
+            write();
+            return new(50, percent);
+        }
+        public void Dispose() { }
     }
 
     private static GestureBindingDraft Row(GesturesViewModel editor, GestureDirection direction) =>

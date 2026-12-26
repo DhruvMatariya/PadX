@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PadX.App.Services;
+using PadX.Core.Configuration;
 
 namespace PadX.App.ViewModels;
 
@@ -11,6 +12,7 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
     private readonly ReaderDiagnosticBuffer diagnostics;
     private bool disposed;
     private int savedRevision;
+    private string? expectedRevision;
     [ObservableProperty] private ReaderStatus status;
     [ObservableProperty] private string diagnosticText = "";
     [ObservableProperty] private bool needsRestart;
@@ -37,10 +39,11 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanRestart))]
     private Task RestartAsync() => LoadSavedAsync(manager.RestartAsync);
 
-    public void MarkConfigurationSaved()
+    public void MarkConfigurationSaved(PadXConfiguration? snapshot = null)
     {
         savedRevision++;
-        NeedsRestart = true;
+        expectedRevision = snapshot is null ? null : ConfigurationRevision.Compute(snapshot);
+        NeedsRestart = expectedRevision is null || !MatchesSaved(manager.Status);
     }
 
     private async Task LoadSavedAsync(Func<CancellationToken, Task> load)
@@ -48,8 +51,11 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
         var revision = savedRevision;
         await load(CancellationToken.None);
         if (!disposed && revision == savedRevision && manager.Status.State == ReaderState.Running)
-            NeedsRestart = false;
+            NeedsRestart = expectedRevision is not null && !MatchesSaved(manager.Status);
     }
+
+    private bool MatchesSaved(ReaderStatus current) => current.State == ReaderState.Running &&
+        string.Equals(expectedRevision, current.LoadedRevision, StringComparison.Ordinal);
 
     [RelayCommand]
     private void RefreshDiagnostics()
@@ -63,6 +69,8 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
         if (disposed)
             return;
         Status = manager.Status;
+        if (expectedRevision is not null && Status.State == ReaderState.Running)
+            NeedsRestart = !MatchesSaved(Status);
         StartCommand.NotifyCanExecuteChanged();
         StopCommand.NotifyCanExecuteChanged();
         RestartCommand.NotifyCanExecuteChanged();

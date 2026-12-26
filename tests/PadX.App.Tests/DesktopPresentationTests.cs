@@ -17,7 +17,7 @@ public sealed class DesktopPresentationTests
         using var zones = CreateZoneEditor();
         using var gestures = CreateGesturesEditor();
         var profiles = new ApplicationProfilesViewModel();
-        var settings = new SettingsViewModel();
+        using var settings = CreateSettingsEditor();
         var navigation = new ShellNavigation(dashboard, zones, gestures, profiles, settings);
         var selectedPages = new List<object>();
         navigation.PropertyChanged += (_, change) =>
@@ -41,7 +41,8 @@ public sealed class DesktopPresentationTests
         using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
         using var editor = CreateZoneEditor();
         using var gestures = CreateGesturesEditor();
-        var navigation = new ShellNavigation(dashboard, editor, gestures, new(), new());
+        using var settings = CreateSettingsEditor();
+        var navigation = new ShellNavigation(dashboard, editor, gestures, new(), settings);
         var selected = navigation.Selected;
         var notifications = 0;
         navigation.PropertyChanged += (_, _) => notifications++;
@@ -57,7 +58,8 @@ public sealed class DesktopPresentationTests
         using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
         using var editor = CreateZoneEditor();
         using var gestures = CreateGesturesEditor();
-        var navigation = new ShellNavigation(dashboard, editor, gestures, new(), new());
+        using var settings = CreateSettingsEditor();
+        var navigation = new ShellNavigation(dashboard, editor, gestures, new(), settings);
 
         navigation.OpenZoneEditorCommand.Execute(null);
 
@@ -248,6 +250,9 @@ public sealed class DesktopPresentationTests
         Assert.False(dashboard.Configuration.HasError);
     }
 
+
+    private static SettingsViewModel CreateSettingsEditor() =>
+        new(new FakeConfigurationManager(), new TestDispatcher(), new DeclineConfirmation());
 
     private static GesturesViewModel CreateGesturesEditor() =>
         new(new FakeConfigurationManager(), new TestDispatcher(), new DeclineConfirmation(), new LevelActionRegistry([]));

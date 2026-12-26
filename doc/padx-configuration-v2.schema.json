@@ -54,6 +54,8 @@
       "properties": {
         "pauseInFullscreen": { "type": "boolean", "default": true },
         "startInPracticeMode": { "type": "boolean", "default": false },
+        "disableReaderAutoStart": { "type": "boolean", "default": false },
+        "startMinimized": { "type": "boolean", "default": false },
         "cursorLock": {
           "type": "object",
           "additionalProperties": false,
@@ -124,14 +126,27 @@
         "feedback": { "anyOf": [{ "$ref": "#/$defs/feedback" }, { "type": "null" }] }
       },
       "if": { "properties": { "gesture": { "const": "slide" } } },
-      "else": { "properties": { "direction": { "const": "none" } } }
+      "else": { "properties": { "direction": { "const": "none" } } },
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "properties": { "type": { "const": "none" } } } } },
+          "then": {
+            "required": ["enabled"],
+            "properties": {
+              "enabled": { "const": false },
+              "action": { "maxProperties": 1 },
+              "feedback": { "type": "null" }
+            }
+          }
+        }
+      ]
     },
     "action": {
       "type": "object",
       "additionalProperties": false,
       "required": ["type"],
       "properties": {
-        "type": { "enum": ["brightness", "volume"] },
+        "type": { "enum": ["brightness", "volume", "none"] },
         "sensitivity": { "$ref": "#/$defs/points" },
         "minimum": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
         "maximum": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },

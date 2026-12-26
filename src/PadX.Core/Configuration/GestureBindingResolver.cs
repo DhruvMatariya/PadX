@@ -16,7 +16,7 @@ public sealed class GestureBindingResolver(LevelActionRegistry registry)
         if (!profile.Enabled || !landingZone.Enabled || gesture.ZoneId != landingZone.Geometry.Id ||
             !profile.Zones.Contains(landingZone) ||
             gesture.Gesture != GestureKind.Slide ||
-            landingZone.FindBinding(gesture.Gesture, gesture.Direction) is not { Enabled: true } binding)
+            landingZone.FindBinding(gesture.Gesture, gesture.Direction) is not { Enabled: true, IsSuppressed: false } binding)
             return null;
 
         var sensitivity = ConfigurationPrecedence.ResolveSensitivity(configuration.Global, profile, landingZone, binding);

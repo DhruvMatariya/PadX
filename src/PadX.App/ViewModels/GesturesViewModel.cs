@@ -40,7 +40,8 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         this.dispatcher = dispatcher;
         this.confirmation = confirmation;
         Reader = reader;
-        Actions = [new(null, "Unassigned", "Clear the configured action.", ""), .. registry.Registrations.Select(ActionChoice.From)];
+        Actions = [new(null, "No override · use shared if available", "A matching shared slide action may run.",
+            ""), ActionChoice.Unassigned, .. registry.Registrations.Select(ActionChoice.From)];
         baseline = manager.GetCurrent();
         Preview.PropertyChanged += OnPreviewChanged;
         manager.ConfigurationChanged += OnConfigurationChanged;
@@ -126,7 +127,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             if (result.Status == ConfigurationStatus.Success)
             {
                 pendingSave = null;
-                Reader?.MarkConfigurationSaved();
+                Reader?.MarkConfigurationSaved(expected);
             }
             Message = result.Status == ConfigurationStatus.Success
                 ? "Applied configuration saved. Restart Reader to load it. Unapplied edits stay in the draft."
@@ -233,7 +234,8 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     {
         if (change.PropertyName is nameof(GestureBindingDraft.HasAction) or nameof(GestureBindingDraft.EffectiveSensitivity)
             or nameof(GestureBindingDraft.FeedbackInheritance) or nameof(GestureBindingDraft.RowStatus)
-            or nameof(GestureBindingDraft.ShowLevelSettings) or nameof(GestureBindingDraft.FallbackStatus))
+            or nameof(GestureBindingDraft.ShowLevelSettings) or nameof(GestureBindingDraft.FallbackStatus)
+            or nameof(GestureBindingDraft.BlocksFallback))
             return;
         Message = null;
         Refresh();
@@ -254,7 +256,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
                 foreach (var row in rows)
                 {
                     if (row.IsCompatible && row.Direction != GestureDirection.None)
-                        row.FallbackStatus = !row.HasAction && fallback is { HasAction: true, Enabled: true }
+                        row.FallbackStatus = !row.HasAction && !row.BlocksFallback && fallback is { HasAction: true, Enabled: true }
                             ? $"Uses shared slide · {fallback.Action!.Name}" : null;
                     var binding = row.Build(out var error);
                     if (error is not null)
