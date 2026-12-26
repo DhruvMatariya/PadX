@@ -1,5 +1,6 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using PadX.Core;
 using PadX.Core.Configuration;
 
@@ -31,8 +32,12 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     public bool IsCompatible { get; }
     public string Behavior { get; }
     public bool HasAction => Action?.Id is not null;
+    public bool ShowLevelSettings => HasAction && IsCompatible && Gesture == GestureKind.Slide;
+    public bool IsSavedOnly => Gesture != GestureKind.Slide;
+    [ObservableProperty] private string? fallbackStatus;
     public string RowStatus => !IsCompatible ? "Unavailable on this axis" :
-        !HasAction ? "Unassigned" : Enabled ? $"{Action!.Name} · Enabled" : $"{Action!.Name} · Disabled";
+        !HasAction ? FallbackStatus ?? "Unassigned" : !Enabled ? $"{Action!.Name} · Disabled"
+        : IsSavedOnly ? $"{Action!.Name} · Stored only" : $"{Action!.Name} · Enabled";
     private static readonly IReadOnlyList<CursorChoice> CursorOptions = [new("Inherit action default", null), new("On", true), new("Off", false)];
     public IReadOnlyList<CursorChoice> CursorChoices => CursorOptions;
     public FeedbackPosition[] FeedbackPositions { get; } = Enum.GetValues<FeedbackPosition>();
@@ -73,14 +78,12 @@ internal sealed partial class GestureBindingDraft : ObservableObject
             _ => "Slide · either direction"
         };
         var horizontal = zone.Geometry.Width >= zone.Geometry.Height;
-        IsCompatible = direction == GestureDirection.None || (horizontal
-            ? direction is GestureDirection.Left or GestureDirection.Right
-            : direction is GestureDirection.Up or GestureDirection.Down);
+        IsCompatible = ConfigurationValidator.SupportsDirection(gesture, direction, zone.Geometry);
         Behavior = gesture != GestureKind.Slide
             ? "PadX recognizes this gesture. The current action runner executes level controls on slides only."
             : !IsCompatible ? $"This zone locks to its {(horizontal ? "horizontal" : "vertical")} long axis."
             : direction == GestureDirection.None ? "Fallback for either direction along the zone’s long axis."
-            : "An exact binding wins when the slide locks. Disabling it blocks fallback; clearing it allows fallback.";
+            : "This assignment is selected when a slide starts in this direction. A disabled assignment blocks the shared slide action.";
         action = actions.FirstOrDefault(choice => choice.Id == original?.Action.Type) ?? actions[0];
         enabled = original?.Enabled ?? true;
         sensitivity = Format(original?.Action.Sensitivity);
@@ -120,13 +123,18 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     partial void OnActionChanged(ActionChoice? value)
     {
         OnPropertyChanged(nameof(HasAction));
+        OnPropertyChanged(nameof(ShowLevelSettings));
         OnPropertyChanged(nameof(EffectiveSensitivity));
         OnPropertyChanged(nameof(RowStatus));
     }
 
     partial void OnSensitivityChanged(string value) => OnPropertyChanged(nameof(EffectiveSensitivity));
     partial void OnEnabledChanged(bool value) => OnPropertyChanged(nameof(RowStatus));
+    partial void OnFallbackStatusChanged(string? value) => OnPropertyChanged(nameof(RowStatus));
     partial void OnCustomFeedbackChanged(bool value) => OnPropertyChanged(nameof(FeedbackInheritance));
+
+    [RelayCommand]
+    private void ClearAssignment() => Action = null;
 
     public GestureBinding? Build(out string? error)
     {

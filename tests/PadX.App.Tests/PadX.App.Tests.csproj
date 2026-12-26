@@ -15,5 +15,6 @@
   <ItemGroup>
     <None Include="../../src/PadX.App/Resources/Theme.xaml" Link="ThemeFixture/Theme.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/PadX.App/Views/*View.xaml" Link="ThemeFixture/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/PadX.App/Views/ConfigurationDialog.xaml" Link="ThemeFixture/ConfigurationDialog.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

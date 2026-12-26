@@ -56,6 +56,36 @@ public sealed class DarkInputThemeTests
         Assert.Contains("IsEnabled", states);
     }
 
+    [Theory]
+    [InlineData("DashboardView")]
+    [InlineData("ZoneEditorView")]
+    [InlineData("GesturesView")]
+    [InlineData("ApplicationProfilesView")]
+    [InlineData("SettingsView")]
+    [InlineData("ConfigurationDialog")]
+    public void ButtonsAndExpandersUseSharedTemplates(string view)
+    {
+        var document = Load(view);
+        var roles = new[] { "{StaticResource DarkButton}", "{StaticResource PrimaryButton}", "{StaticResource DestructiveButton}" };
+        foreach (var button in document.Descendants(Wpf + "Button"))
+            Assert.Contains((string?)button.Attribute("Style"), roles);
+        foreach (var expander in document.Descendants(Wpf + "Expander"))
+            Assert.Equal("{StaticResource DarkExpander}", (string?)expander.Attribute("Style"));
+    }
+
+    [Fact]
+    public void SharedButtonTemplateHasReadableDisabledAndFocusStates()
+    {
+        var theme = Load("Theme");
+        var template = Assert.Single(theme.Descendants(Wpf + "ControlTemplate"),
+            element => (string?)element.Attribute(Xaml + "Key") == "DarkButtonTemplate");
+        foreach (var state in new[] { "IsEnabled", "IsKeyboardFocused", "IsMouseOver", "IsPressed" })
+            Assert.Contains(template.Descendants(Wpf + "Trigger"), element => (string?)element.Attribute("Property") == state);
+        Assert.Equal("{StaticResource DarkButtonTemplate}",
+            (string?)Assert.Single(FindStyle(theme, "DarkButton").Elements(Wpf + "Setter"),
+                element => (string?)element.Attribute("Property") == "Template").Attribute("Value"));
+    }
+
     private static XDocument Load(string name) =>
         XDocument.Load(Path.Combine(AppContext.BaseDirectory, "ThemeFixture", name + ".xaml"));
 

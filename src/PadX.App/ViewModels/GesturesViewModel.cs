@@ -50,6 +50,11 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     public TouchpadPreviewViewModel Preview { get; } = new();
     public IReadOnlyList<ActionChoice> Actions { get; }
     public ReaderControlsViewModel? Reader { get; }
+    public IEnumerable<GestureBindingDraft> VisibleBindings => Bindings.Where(row => row.IsCompatible)
+        .OrderBy(row => row.IsSavedOnly);
+    public string ZoneDirection => Preview.SelectedZone is not { } zone ? "" :
+        zone.Geometry.Width >= zone.Geometry.Height ? "Slides run left and right in this zone."
+            : "Slides run up and down in this zone.";
     public bool CanEdit => !saving;
     public string DraftStatus => HasConflict ? "Active configuration changed. Reset to load it."
         : IsDirty ? "Unapplied draft changes" : pendingSave is not null ? "Applied changes ready to save" : "Draft matches active configuration";
@@ -57,6 +62,33 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     private bool CanApply() => IsDirty && !HasConflict && !saving && Errors.Count == 0;
     private bool CanSave() => pendingSave is not null && !HasConflict && !saving;
     private bool CanReset() => (IsDirty || HasConflict) && !saving;
+    private bool CanRestoreAssignments() => !saving && !HasConflict && Preview.SelectedZone is not null;
+
+    [RelayCommand(CanExecute = nameof(CanRestoreAssignments))]
+    private void RestoreDefaultAssignments()
+    {
+        if (!CanRestoreAssignments() || Preview.SelectedZone is not { } selected)
+            return;
+        var expected = baseline;
+        var factory = PadXConfiguration.CreateDefault().DefaultProfile.Zones.FirstOrDefault(zone =>
+            string.Equals(zone.Geometry.Id, selected.Geometry.Id, StringComparison.OrdinalIgnoreCase));
+        var detail = factory is null ? "This custom zone has no built-in assignments. Clear its assignments in the draft?"
+            : $"Restore built-in assignments for {selected.Name} in the draft?";
+        if (!confirmation.Confirm("Restore default assignments", detail))
+            return;
+        if (!ReferenceEquals(manager.GetCurrent(), expected) || !ReferenceEquals(baseline, expected))
+        {
+            Observe(manager.GetCurrent());
+            Message = "The active configuration changed during confirmation. Review the draft before restoring.";
+            return;
+        }
+        var profile = baseline.DefaultProfile;
+        var zone = profile.Zones.Single(item => item.Geometry.Id == selected.Geometry.Id);
+        ReplaceRows(profile, zone with { Bindings = factory?.Bindings ?? [] });
+        SetRows();
+        Refresh();
+        Message = "Default assignments prepared in the draft. Apply and Save to keep them.";
+    }
 
     [RelayCommand(CanExecute = nameof(CanApply))]
     private void ApplyChanges()
@@ -92,7 +124,10 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             if (disposed)
                 return;
             if (result.Status == ConfigurationStatus.Success)
+            {
                 pendingSave = null;
+                Reader?.MarkConfigurationSaved();
+            }
             Message = result.Status == ConfigurationStatus.Success
                 ? "Applied configuration saved. Restart Reader to load it. Unapplied edits stay in the draft."
                 : Describe(result);
@@ -145,7 +180,8 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
 
     private void Reload(PadXConfiguration snapshot)
     {
-        var selected = SelectedBinding is { } binding ? (binding.Gesture, binding.Direction) : default;
+        var selected = SelectedBinding is { } binding ? (binding.Gesture, binding.Direction)
+            : (GestureKind.Slide, GestureDirection.None);
         DetachDrafts();
         baseline = snapshot;
         if (!ReferenceEquals(pendingSave, snapshot))
@@ -154,20 +190,27 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         if (profile is { Enabled: true })
         {
             foreach (var zone in profile.Zones)
-            {
-                var rows = gestures.Select(key =>
-                    new GestureBindingDraft(snapshot.Global, profile, zone, key.Gesture, key.Direction, Actions)).ToArray();
-                drafts.Add(zone.Geometry.Id, rows);
-                foreach (var row in rows)
-                    row.PropertyChanged += OnBindingChanged;
-            }
+                ReplaceRows(profile, zone);
         }
         Preview.ShowProfile(profile);
         Preview.SelectedZone ??= Preview.Zones.FirstOrDefault();
         SetRows();
-        SelectedBinding = Bindings.FirstOrDefault(row => (row.Gesture, row.Direction) == selected) ?? Bindings.FirstOrDefault();
+        SelectedBinding = VisibleBindings.FirstOrDefault(row => (row.Gesture, row.Direction) == selected)
+            ?? VisibleBindings.FirstOrDefault();
         HasConflict = false;
         Refresh();
+    }
+
+    private void ReplaceRows(ProfileConfiguration profile, ZoneConfiguration zone)
+    {
+        if (drafts.TryGetValue(zone.Geometry.Id, out var previous))
+            foreach (var row in previous)
+                row.PropertyChanged -= OnBindingChanged;
+        var rows = gestures.Select(key =>
+            new GestureBindingDraft(baseline.Global, profile, zone, key.Gesture, key.Direction, Actions)).ToArray();
+        drafts[zone.Geometry.Id] = rows;
+        foreach (var row in rows)
+            row.PropertyChanged += OnBindingChanged;
     }
 
     private void OnPreviewChanged(object? sender, PropertyChangedEventArgs change)
@@ -179,14 +222,18 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     private void SetRows()
     {
         Bindings = Preview.SelectedZone is { } zone && drafts.TryGetValue(zone.Geometry.Id, out var rows) ? rows : [];
-        if (SelectedBinding is null || !Bindings.Contains(SelectedBinding))
-            SelectedBinding = Bindings.FirstOrDefault();
+        OnPropertyChanged(nameof(VisibleBindings));
+        OnPropertyChanged(nameof(ZoneDirection));
+        if (SelectedBinding is null || !VisibleBindings.Contains(SelectedBinding))
+            SelectedBinding = VisibleBindings.FirstOrDefault();
+        RestoreDefaultAssignmentsCommand.NotifyCanExecuteChanged();
     }
 
     private void OnBindingChanged(object? sender, PropertyChangedEventArgs change)
     {
         if (change.PropertyName is nameof(GestureBindingDraft.HasAction) or nameof(GestureBindingDraft.EffectiveSensitivity)
-            or nameof(GestureBindingDraft.FeedbackInheritance) or nameof(GestureBindingDraft.RowStatus))
+            or nameof(GestureBindingDraft.FeedbackInheritance) or nameof(GestureBindingDraft.RowStatus)
+            or nameof(GestureBindingDraft.ShowLevelSettings) or nameof(GestureBindingDraft.FallbackStatus))
             return;
         Message = null;
         Refresh();
@@ -202,8 +249,13 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             var zones = profile.Zones.Select(zone =>
             {
                 var indexed = new Dictionary<(GestureKind, GestureDirection), GestureBinding>();
-                foreach (var row in drafts[zone.Geometry.Id])
+                var rows = drafts[zone.Geometry.Id];
+                var fallback = rows.Single(row => row.Gesture == GestureKind.Slide && row.Direction == GestureDirection.None);
+                foreach (var row in rows)
                 {
+                    if (row.IsCompatible && row.Direction != GestureDirection.None)
+                        row.FallbackStatus = !row.HasAction && fallback is { HasAction: true, Enabled: true }
+                            ? $"Uses shared slide · {fallback.Action!.Name}" : null;
                     var binding = row.Build(out var error);
                     if (error is not null)
                         errors.Add($"{zone.DisplayName} · {row.Label}: {error}");
@@ -223,10 +275,23 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             next = baseline with { DefaultProfile = profile with { Zones = zones } };
         }
         IsDirty = dirty || errors.Count > 0;
-        errors.AddRange(manager.Validate(next).Select(error => $"{error.Path}: {error.Message}"));
+        errors.AddRange(manager.Validate(next).Select(error => DisplayError(next, error)));
         Errors = errors.AsReadOnly();
         ReflectState();
         return next;
+    }
+
+    private static string DisplayError(PadXConfiguration configuration, ConfigurationError error)
+    {
+        const string prefix = "$.defaultProfile.zones[";
+        if (!error.Path.StartsWith(prefix, StringComparison.Ordinal))
+            return error.Message;
+        var end = error.Path.IndexOf(']', prefix.Length);
+        if (end > prefix.Length &&
+            int.TryParse(error.Path.AsSpan(prefix.Length, end - prefix.Length), out var index)
+            && index >= 0 && index < configuration.DefaultProfile.Zones.Count)
+            return $"{configuration.DefaultProfile.Zones[index].DisplayName} · {error.Message}";
+        return error.Message;
     }
 
     private void ReflectState()
@@ -236,6 +301,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         ApplyChangesCommand.NotifyCanExecuteChanged();
         SaveChangesCommand.NotifyCanExecuteChanged();
         ResetDraftCommand.NotifyCanExecuteChanged();
+        RestoreDefaultAssignmentsCommand.NotifyCanExecuteChanged();
     }
 
     private void DetachDrafts()

@@ -162,7 +162,7 @@ public static class ConfigurationValidator
 
         if (!Enum.IsDefined(binding.Gesture))
             errors.Add(new(path + ".gesture", "Unknown gesture type."));
-        else if (!IsValidDirection(binding, geometry))
+        else if (!SupportsDirection(binding.Gesture, binding.Direction, geometry))
             errors.Add(new(path + ".direction", "Direction must be none or match the slide zone's long axis."));
         else if (!gestures.Add((binding.Gesture, binding.Direction)))
             errors.Add(new(path, "This gesture and direction are already bound in the zone."));
@@ -172,16 +172,16 @@ public static class ConfigurationValidator
             ValidateFeedback(feedback, path + ".feedback", errors);
     }
 
-    private static bool IsValidDirection(GestureBinding binding, Zone? geometry)
+    public static bool SupportsDirection(GestureKind gesture, GestureDirection direction, Zone? geometry)
     {
-        if (binding.Direction == GestureDirection.None)
+        if (direction == GestureDirection.None)
             return true;
-        if (binding.Gesture != GestureKind.Slide || !Enum.IsDefined(binding.Direction))
+        if (gesture != GestureKind.Slide || !Enum.IsDefined(direction))
             return false;
 
         return geometry is null || (geometry.Width >= geometry.Height
-            ? binding.Direction is GestureDirection.Left or GestureDirection.Right
-            : binding.Direction is GestureDirection.Up or GestureDirection.Down);
+            ? direction is GestureDirection.Left or GestureDirection.Right
+            : direction is GestureDirection.Up or GestureDirection.Down);
     }
 
     private static void ValidateAction(ActionConfig? action, string path, List<ConfigurationError> errors)

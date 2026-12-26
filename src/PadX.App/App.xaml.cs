@@ -38,8 +38,7 @@ public partial class App : Application
             Trace.TraceError(error.ToString());
             if (!stopping)
             {
-                MessageBox.Show($"PadX could not start.\n\n{error.Message}", "PadX", MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                ConfigurationDialog.ShowError("PadX could not start", error.Message);
                 await CloseAsync(1);
             }
         }

@@ -372,6 +372,101 @@ public sealed class ZoneEditorTests
         Assert.Equal(unsupported, await File.ReadAllTextAsync(fixture.Storage.PrimaryPath));
     }
 
+    [Fact]
+    public async Task FactoryRestoreAfterApplyAndSaveOnlyChangesTheDraftUntilAppliedAndSavedAgain()
+    {
+        var factory = PadXConfiguration.CreateDefault();
+        var profile = new ProfileConfiguration("sample", "Sample", []) { ApplicationRules = [new("sample.exe")] };
+        var leftVolume = new GestureBinding(GestureKind.Slide, new("volume")) { Direction = GestureDirection.Up };
+        var start = factory with
+        {
+            Global = factory.Global with { StartInPracticeMode = true },
+            ApplicationProfiles = [profile],
+            DefaultProfile = factory.DefaultProfile with
+            {
+                Zones = [factory.DefaultProfile.Zones[0] with { Bindings = [leftVolume] }, factory.DefaultProfile.Zones[1]]
+            }
+        };
+        await using var fixture = new Fixture(start);
+        var editor = fixture.Editor;
+        editor.Zones[0].Name = "Custom";
+        editor.Zones[0].Enabled = false;
+        editor.Zones[0].Width = 0.25.ToString(CultureInfo.CurrentCulture);
+        editor.SelectedZone = editor.Zones[1];
+        editor.DeleteZoneCommand.Execute(null);
+        editor.AddZoneCommand.Execute(null);
+        editor.ApplyChangesCommand.Execute(null);
+        await editor.SaveChangesCommand.ExecuteAsync(null);
+        var customized = fixture.Manager.GetCurrent();
+
+        editor.RestoreDefaultZonesCommand.Execute(null);
+
+        Assert.True(editor.IsDirty);
+        Assert.Empty(editor.Errors);
+        Assert.Same(customized, fixture.Manager.GetCurrent());
+        Assert.Equal("Custom", (await fixture.Service.LoadAsync()).Configuration!.DefaultProfile.Zones[0].DisplayName);
+        Assert.Equal(factory.DefaultProfile.Zones.Select(zone => zone.Geometry), editor.Zones.Select(zone => zone.Geometry));
+        Assert.Equal(factory.DefaultProfile.Zones.Select(zone => zone.DisplayName), editor.Zones.Select(zone => zone.Name));
+        Assert.All(editor.Zones, zone => Assert.True(zone.Enabled));
+        Assert.Equal(leftVolume, Assert.Single(editor.Zones[0].Snapshot().Bindings));
+        Assert.Equal("volume", Assert.Single(editor.Zones[1].Snapshot().Bindings).Action.Type);
+        editor.ApplyChangesCommand.Execute(null);
+        await editor.SaveChangesCommand.ExecuteAsync(null);
+        Assert.Equal(ConfigurationStatus.Success, (await fixture.Manager.ReloadAsync()).Status);
+        fixture.Dispatcher.Drain();
+        var restored = fixture.Manager.GetCurrent();
+        Assert.Equal(factory.DefaultProfile.Zones.Select(zone => zone.Geometry), restored.DefaultProfile.Zones.Select(zone => zone.Geometry));
+        Assert.True(restored.Global.StartInPracticeMode);
+        Assert.Equal("sample.exe", Assert.Single(Assert.Single(restored.ApplicationProfiles).ApplicationRules).ProcessName);
+        Assert.False(editor.IsDirty);
+    }
+
+    [Fact]
+    public async Task FactoryRestoreCanBeDeclinedAndDoesNotReplaceDirtyDraftAfterExternalUpdate()
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        var draftZone = editor.Zones[0];
+        draftZone.Name = "My draft";
+        fixture.Confirmation.Accept = false;
+        editor.RestoreDefaultZonesCommand.Execute(null);
+        Assert.Same(draftZone, editor.Zones[0]);
+        fixture.Confirmation.Accept = true;
+        fixture.Confirmation.OnConfirm = () => fixture.Manager.RestoreDefaults();
+        editor.RestoreDefaultZonesCommand.Execute(null);
+        fixture.Dispatcher.Drain();
+        Assert.True(editor.HasConflict);
+        Assert.Equal("My draft", editor.Zones[0].Name);
+        Assert.False(editor.RestoreDefaultZonesCommand.CanExecute(null));
+        Assert.False(File.Exists(fixture.Storage.PrimaryPath));
+    }
+
+    [Fact]
+    public async Task FactoryRestoreRecoversAppliedAssignmentsFromAZoneDeletedOnlyInTheDraft()
+    {
+        var initial = PadXConfiguration.CreateDefault();
+        var shared = new GestureBinding(GestureKind.Slide, new("volume"));
+        var directional = shared with { Direction = GestureDirection.Left };
+        var left = initial.DefaultProfile.Zones[0];
+        await using var fixture = new Fixture(initial with
+        {
+            DefaultProfile = initial.DefaultProfile with
+            {
+                Zones = [left with { Geometry = left.Geometry with { Width = .5, Height = .2 },
+                    Bindings = [shared, directional] }, initial.DefaultProfile.Zones[1]]
+            }
+        });
+        var editor = fixture.Editor;
+        editor.DeleteZoneCommand.Execute(null);
+        editor.RestoreDefaultZonesCommand.Execute(null);
+
+        Assert.Equal(left.Geometry, editor.Zones[0].Geometry);
+        Assert.Equal(shared, Assert.Single(editor.Zones[0].Snapshot().Bindings));
+        Assert.Empty(editor.Errors);
+        Assert.Contains("1 direction-specific", fixture.Confirmation.LastMessage);
+        Assert.Equal(2, fixture.Manager.GetCurrent().DefaultProfile.Zones[0].Bindings.Count);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("padx-zones-");
@@ -405,7 +500,14 @@ public sealed class ZoneEditorTests
     private sealed class TestConfirmation : IZoneEditorConfirmation
     {
         public bool Accept { get; set; } = true;
-        public bool Confirm(string title, string message) => Accept;
+        public Action? OnConfirm { get; set; }
+        public string LastMessage { get; private set; } = "";
+        public bool Confirm(string title, string message)
+        {
+            LastMessage = message;
+            OnConfirm?.Invoke();
+            return Accept;
+        }
     }
 
     private sealed class TestDispatcher : IUiDispatcher

@@ -13,6 +13,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     private readonly IPadXConfigurationManager manager;
     private readonly IUiDispatcher dispatcher;
     private readonly IZoneEditorConfirmation confirmation;
+    private readonly ReaderControlsViewModel? reader;
     private ObservableCollection<EditableZone> zones = [];
     private PadXConfiguration baseline;
     private PadXConfiguration? pendingSave;
@@ -27,11 +28,12 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     [ObservableProperty] private IReadOnlyList<ConfigurationError> errors = [];
 
     public ZoneEditorViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
-        IZoneEditorConfirmation confirmation)
+        IZoneEditorConfirmation confirmation, ReaderControlsViewModel? reader = null)
     {
         this.manager = manager;
         this.dispatcher = dispatcher;
         this.confirmation = confirmation;
+        this.reader = reader;
         Zones = new(zones);
         baseline = manager.GetCurrent();
         manager.ConfigurationChanged += OnConfigurationChanged;
@@ -68,6 +70,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     private bool CanAdd() => CanEdit && interaction is null;
     private bool CanDelete() => CanAdd() && SelectedZone is not null;
     private bool CanReset() => !saving && (IsDirty || HasConflict || interaction is not null);
+    private bool CanRestoreZones() => CanAdd() && !HasConflict;
     private bool CanApply() => CanAdd() && IsDirty && !HasConflict && Errors.Count == 0;
     private bool CanSave() => !saving && interaction is null && pendingSave is not null && !HasConflict;
 
@@ -124,6 +127,56 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         Message = "Draft reset to the active configuration.";
     }
 
+    [RelayCommand(CanExecute = nameof(CanRestoreZones))]
+    private void RestoreDefaultZones()
+    {
+        if (!CanRestoreZones())
+            return;
+        var expected = baseline;
+        var currentZones = zones.ToDictionary(zone => zone.Geometry.Id, zone => zone.Snapshot(),
+            StringComparer.OrdinalIgnoreCase);
+        var activeZones = Profile!.Zones.ToDictionary(zone => zone.Geometry.Id, StringComparer.OrdinalIgnoreCase);
+        var factory = PadXConfiguration.CreateDefault().DefaultProfile.Zones;
+        var restored = new List<ZoneConfiguration>(factory.Count);
+        var incompatible = 0;
+        foreach (var zone in factory)
+        {
+            if (!currentZones.Remove(zone.Geometry.Id, out var existing) &&
+                !activeZones.TryGetValue(zone.Geometry.Id, out existing))
+            {
+                restored.Add(zone);
+                continue;
+            }
+            var compatible = existing.Bindings.Where(binding =>
+                ConfigurationValidator.SupportsDirection(binding.Gesture, binding.Direction, zone.Geometry)).ToArray();
+            incompatible += existing.Bindings.Count - compatible.Length;
+            restored.Add(zone with
+            {
+                Bindings = compatible.Length == existing.Bindings.Count ? existing.Bindings : compatible,
+                Sensitivity = existing.Sensitivity
+            });
+        }
+
+        var warning = "Replace this draft with the built-in zone layout? Matching draft or applied zones keep compatible assignments. " +
+            "Factory zones absent from both return with their built-in assignments.";
+        if (currentZones.Count > 0 || incompatible > 0)
+            warning += $" The restore removes {currentZones.Count} custom zone(s) and their assignments, plus " +
+                $"{incompatible} direction-specific assignment(s) that do not fit the factory layout.";
+        if (!confirmation.Confirm("Restore default zones", warning))
+            return;
+
+        if (!ReferenceEquals(manager.GetCurrent(), expected) || !ReferenceEquals(baseline, expected))
+        {
+            ObserveCurrent(manager.GetCurrent());
+            Message = "The active configuration changed during confirmation. Review the draft before restoring zones.";
+            return;
+        }
+        ReplaceDraft(restored, SelectedZone?.Geometry.Id);
+        Refresh();
+        Message = IsDirty ? "Factory layout restored in the draft. Review it, then Apply and Save."
+            : "This draft already matches the factory layout.";
+    }
+
     [RelayCommand(CanExecute = nameof(CanApply))]
     private void ApplyChanges()
     {
@@ -134,8 +187,10 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         var result = manager.ApplyIfCurrent(draft, baseline);
         if (result.Status == ConfigurationStatus.Success && result.Configuration is { } applied)
         {
-            baseline = pendingSave = applied;
+            pendingSave = applied;
+            LoadSnapshot(applied);
             Message = "Changes applied. Save to keep them after restart.";
+            return;
         }
         else
         {
@@ -163,6 +218,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
             if (result.Status == ConfigurationStatus.Success)
             {
                 pendingSave = null;
+                reader?.MarkConfigurationSaved();
                 Message = IsDirty ? "Applied configuration saved. Draft edits are still unapplied. Restart Reader from Dashboard."
                     : "Configuration saved. Restart Reader from Dashboard to load it.";
             }
@@ -266,9 +322,16 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         baseline = snapshot;
         if (!ReferenceEquals(pendingSave, snapshot))
             pendingSave = null;
+        ReplaceDraft(Profile?.Zones ?? [], id);
+        HasConflict = false;
+        Refresh();
+    }
+
+    private void ReplaceDraft(IEnumerable<ZoneConfiguration> replacement, string? id)
+    {
         foreach (var zone in zones)
             zone.DraftChanged -= DraftChanged;
-        zones = new((Profile?.Zones ?? []).Select(zone => new EditableZone(zone)));
+        zones = new(replacement.Select(zone => new EditableZone(zone)));
         foreach (var zone in zones)
             zone.DraftChanged += DraftChanged;
         // Publish a complete collection before restoring the selection shared by the map and list.
@@ -276,8 +339,6 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(Zones));
         selectedZone = zones.FirstOrDefault(zone => zone.Geometry.Id == id) ?? zones.FirstOrDefault();
         OnPropertyChanged(nameof(SelectedZone));
-        HasConflict = false;
-        Refresh();
     }
 
     private void AddDraftZone(EditableZone zone)
@@ -320,6 +381,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         AddZoneCommand.NotifyCanExecuteChanged();
         DeleteZoneCommand.NotifyCanExecuteChanged();
         ResetDraftCommand.NotifyCanExecuteChanged();
+        RestoreDefaultZonesCommand.NotifyCanExecuteChanged();
         ApplyChangesCommand.NotifyCanExecuteChanged();
         SaveChangesCommand.NotifyCanExecuteChanged();
     }

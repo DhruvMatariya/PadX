@@ -295,6 +295,12 @@ The internal `desktop-control-v1` child mode uses redirected standard streams. R
 
 On stop, restart, or desktop exit, closing the child's input requests normal cancellation. The child also observes EOF if the desktop terminates. Stop waits up to five seconds before escalating to termination of the owned child and waits again for exit. Standalone `capture`, `replay`, `level`, and `control --config` retain their CLI. Apply affects the desktop engine, while Reader loads saved V2 settings at startup and on restart. The desktop sends lifecycle signals over the private channel and continues to use the configuration manager for persistence.
 
+#### Milestone 6D.1 — Configuration usability
+
+Reset Draft reloads the latest applied snapshot. Restore Default Zones stages the canonical factory layout for the default profile. It retains compatible bindings and sensitivity on matching draft or applied zone IDs. A missing factory zone returns with its built-in bindings. The confirmation identifies custom zones and incompatible directional bindings that would be removed. Global settings and other profiles stay in the draft's original snapshot. Apply and Save keep the version checks from 6C.
+
+Gestures & Actions separates zone selection, gesture choice, and action details. Available slide directions use the same axis check as V2 validation. Directional rows show whether they use the shared slide action. Configured taps and holds are stored without live level controls, and slide-only settings are hidden for those rows. Restore Default Assignments changes only the selected zone's draft. After a save in either editor, a shared desktop notice remains until Reader successfully starts or restarts against that saved revision.
+
 ## Initial frontend prompt for Codex
 
 > Read this guide. Create IEdgePadEngine, its data types and a FakeEngine that emits sample touches. Then build EdgePad.App in WPF with MVVM: the editor screen, settings screen and tray menu, using only the interface. Keep styles in one resource dictionary so they are easy to change.

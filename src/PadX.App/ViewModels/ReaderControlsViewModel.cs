@@ -10,8 +10,10 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
     private readonly IUiDispatcher dispatcher;
     private readonly ReaderDiagnosticBuffer diagnostics;
     private bool disposed;
+    private int savedRevision;
     [ObservableProperty] private ReaderStatus status;
     [ObservableProperty] private string diagnosticText = "";
+    [ObservableProperty] private bool needsRestart;
 
     public ReaderControlsViewModel(IReaderProcessManager manager, IUiDispatcher dispatcher, ReaderDiagnosticBuffer diagnostics)
     {
@@ -27,13 +29,27 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
     private bool CanRestart() => Status.State is ReaderState.Running or ReaderState.Failed or ReaderState.Stopped;
 
     [RelayCommand(CanExecute = nameof(CanStart))]
-    private Task StartAsync() => manager.StartAsync();
+    private Task StartAsync() => LoadSavedAsync(manager.StartAsync);
 
     [RelayCommand(CanExecute = nameof(CanStop))]
     private Task StopAsync() => manager.StopAsync();
 
     [RelayCommand(CanExecute = nameof(CanRestart))]
-    private Task RestartAsync() => manager.RestartAsync();
+    private Task RestartAsync() => LoadSavedAsync(manager.RestartAsync);
+
+    public void MarkConfigurationSaved()
+    {
+        savedRevision++;
+        NeedsRestart = true;
+    }
+
+    private async Task LoadSavedAsync(Func<CancellationToken, Task> load)
+    {
+        var revision = savedRevision;
+        await load(CancellationToken.None);
+        if (!disposed && revision == savedRevision && manager.Status.State == ReaderState.Running)
+            NeedsRestart = false;
+    }
 
     [RelayCommand]
     private void RefreshDiagnostics()

@@ -8,10 +8,6 @@
             <Setter Property="Padding" Value="6,4" />
             <Setter Property="Margin" Value="0,3,8,8" />
         </Style>
-        <Style x:Key="PageButton" TargetType="Button">
-            <Setter Property="Margin" Value="0,0,8,5" />
-            <Setter Property="Padding" Value="9,5" />
-        </Style>
     </UserControl.Resources>
     <StackPanel>
         <TextBlock Text="Gestures &amp; Actions" Style="{StaticResource PageTitle}" />
@@ -24,11 +20,13 @@
                 <TextBlock Text="Apply changes the desktop engine. Save, then restart Reader to load them for live gestures."
                            Style="{StaticResource BodySecondary}" Margin="0,4,0,8" />
                 <WrapPanel>
-                    <Button Content="Apply Changes" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PageButton}" />
-                    <Button Content="Save Changes" Command="{Binding SaveChangesCommand}" Style="{StaticResource PageButton}" />
-                    <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource PageButton}" />
-                    <Button Content="Restart Reader" Command="{Binding Reader.RestartCommand}" Style="{StaticResource PageButton}" />
+                    <Button Content="Apply Changes" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
+                    <Button Content="Save Changes" Command="{Binding SaveChangesCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                    <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                    <Button Content="Restart Reader" Command="{Binding Reader.RestartCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
                 </WrapPanel>
+                <TextBlock Text="Saved changes need a Reader restart." Foreground="{StaticResource WarningBrush}"
+                           TextWrapping="Wrap" Visibility="{Binding Reader.NeedsRestart, Converter={StaticResource VisibleWhen}}" />
                 <TextBlock Text="{Binding Reader.Status.Detail}" Style="{StaticResource BodySecondary}" />
                 <ItemsControl ItemsSource="{Binding Errors}">
                     <ItemsControl.ItemTemplate>
@@ -42,7 +40,8 @@
 
         <Border Style="{StaticResource Card}" Margin="0,0,0,14">
             <StackPanel>
-                <TextBlock Text="{Binding Preview.ProfileLabel}" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="Choose a zone" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="{Binding Preview.ProfileLabel}" Style="{StaticResource BodySecondary}" Margin="0,3,0,0" />
                 <TextBlock Text="{Binding Preview.EmptyMessage}" Margin="0,4,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
@@ -54,21 +53,31 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <StackPanel Visibility="{Binding Preview.HasZones, Converter={StaticResource VisibleWhen}}" Margin="0,12,0,0">
+                <Grid Visibility="{Binding Preview.HasZones, Converter={StaticResource VisibleWhen}}" Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="2*" />
+                    </Grid.ColumnDefinitions>
                     <controls:TouchpadPreview DataContext="{Binding Preview}" MaxWidth="300" />
-                    <WrapPanel Margin="0,12,0,0">
-                        <TextBlock Text="Zone" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Preview.Zones}" SelectedItem="{Binding Preview.SelectedZone, Mode=TwoWay}"
-                                  Width="210" AutomationProperties.Name="Zone">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding ToolTip}" TextTrimming="CharacterEllipsis"
-                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </WrapPanel>
-                </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Selected zone" Style="{StaticResource BodySecondary}" />
+                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Preview.Zones}"
+                                  DisplayMemberPath="ToolTip" SelectedItem="{Binding Preview.SelectedZone, Mode=TwoWay}"
+                                  AutomationProperties.Name="Selected touchpad zone" Margin="0,4,0,8" />
+                        <StackPanel DataContext="{Binding Preview.SelectedZone}">
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="{Binding Status}" Style="{StaticResource BodySecondary}" />
+                            <WrapPanel Margin="0,5,0,0">
+                                <TextBlock Text="{Binding Geometry.X, StringFormat='Left {0:P0}'}" Margin="0,0,8,3" />
+                                <TextBlock Text="{Binding Geometry.Y, StringFormat='Top {0:P0}'}" Margin="0,0,8,3" />
+                                <TextBlock Text="{Binding Geometry.Width, StringFormat='Width {0:P0}'}" Margin="0,0,8,3" />
+                                <TextBlock Text="{Binding Geometry.Height, StringFormat='Height {0:P0}'}" Margin="0,0,0,3" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <TextBlock Text="{Binding ZoneDirection}" Style="{StaticResource BodySecondary}" Margin="0,5,0,0" />
+                    </StackPanel>
+                </Grid>
             </StackPanel>
         </Border>
 
@@ -81,7 +90,8 @@
             <Border Style="{StaticResource Card}" Padding="12" VerticalAlignment="Top">
                 <StackPanel>
                     <TextBlock Text="Gestures" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
-                    <ListBox ItemsSource="{Binding Bindings}" SelectedItem="{Binding SelectedBinding, Mode=TwoWay}"
+                    <TextBlock Text="Choose the movement you want to customize." Style="{StaticResource BodySecondary}" Margin="0,0,0,6" />
+                    <ListBox ItemsSource="{Binding VisibleBindings}" SelectedItem="{Binding SelectedBinding, Mode=TwoWay}"
                              ItemContainerStyle="{StaticResource SidebarItem}" BorderThickness="0" Background="Transparent"
                              AutomationProperties.Name="Gestures in selected zone" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
@@ -93,6 +103,10 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    <Button Style="{StaticResource DestructiveButton}" AutomationProperties.Name="Restore Default Assignments"
+                            Command="{Binding RestoreDefaultAssignmentsCommand}" HorizontalAlignment="Left" Margin="0,10,0,0">
+                        <TextBlock Text="Restore Default Assignments" TextWrapping="Wrap" />
+                    </Button>
                 </StackPanel>
             </Border>
 
@@ -103,16 +117,20 @@
                     <TextBlock Text="{Binding Behavior}" Style="{StaticResource BodySecondary}" Margin="0,4,0,10" />
                     <StackPanel IsEnabled="{Binding IsCompatible}">
                         <TextBlock Text="Action" Style="{StaticResource BodySecondary}" />
-                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding DataContext.Actions, ElementName=Page}" DisplayMemberPath="Display"
+                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding DataContext.Actions, ElementName=Page}" DisplayMemberPath="Name"
                                   SelectedItem="{Binding Action, Mode=TwoWay}" AutomationProperties.Name="Action" Margin="0,4,0,6" />
                         <TextBlock Text="{Binding Action.Description}" Style="{StaticResource BodySecondary}" />
-                        <StackPanel Visibility="{Binding HasAction, Converter={StaticResource VisibleWhen}}" Margin="0,10,0,0">
-                            <CheckBox Style="{StaticResource DarkCheckBox}" Content="Enable binding" IsChecked="{Binding Enabled}" Margin="0,0,0,12" />
-                            <TextBlock Text="Sensitivity override" Style="{StaticResource BodySecondary}" />
+                        <WrapPanel Visibility="{Binding HasAction, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,8">
+                            <CheckBox Style="{StaticResource DarkCheckBox}" Content="Enable assignment" IsChecked="{Binding Enabled}" Margin="0,0,12,6" />
+                            <Button Content="Clear Assignment" Style="{StaticResource DarkButton}" Command="{Binding ClearAssignmentCommand}" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding FallbackStatus}" Style="{StaticResource BodySecondary}" />
+                        <StackPanel Visibility="{Binding ShowLevelSettings, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
+                            <TextBlock Text="Sensitivity" Style="{StaticResource BodySecondary}" />
                             <TextBox Text="{Binding Sensitivity, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
                                      AutomationProperties.Name="Sensitivity override" />
                             <TextBlock Text="{Binding EffectiveSensitivity}" Style="{StaticResource BodySecondary}" Margin="0,0,0,4" />
-                            <TextBlock Text="Leave blank to inherit." Style="{StaticResource BodySecondary}" Margin="0,0,0,8" />
+                            <TextBlock Text="Leave blank to use the inherited setting. Higher values change the level with less finger movement." Style="{StaticResource BodySecondary}" Margin="0,0,0,8" />
                             <UniformGrid Columns="2">
                                 <StackPanel>
                                     <TextBlock Text="Minimum (%)" Style="{StaticResource BodySecondary}" />
@@ -125,37 +143,41 @@
                                              AutomationProperties.Name="Maximum level" />
                                 </StackPanel>
                             </UniformGrid>
-                            <TextBlock Text="Blank limits use 0% and 100%." Style="{StaticResource BodySecondary}" Margin="0,0,0,8" />
+                            <TextBlock Text="Enter whole percentages from 0 to 100. Blank limits use the full range." Style="{StaticResource BodySecondary}" Margin="0,0,0,8" />
                             <TextBlock Text="Cursor lock" Style="{StaticResource BodySecondary}" />
                             <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding CursorChoices}" DisplayMemberPath="Label" SelectedItem="{Binding Cursor}"
                                       AutomationProperties.Name="Cursor lock override" Margin="0,4,0,4" />
                             <TextBlock Text="{Binding CursorNote}" Style="{StaticResource BodySecondary}" Margin="0,0,0,10" />
-                            <CheckBox Style="{StaticResource DarkCheckBox}" Content="Override global feedback" IsChecked="{Binding CustomFeedback}" />
-                            <TextBlock Text="{Binding FeedbackInheritance}" Style="{StaticResource BodySecondary}" Margin="0,4,0,6" />
-                            <StackPanel Visibility="{Binding CustomFeedback, Converter={StaticResource VisibleWhen}}">
-                                <CheckBox Style="{StaticResource DarkCheckBox}" Content="Show level feedback" IsChecked="{Binding FeedbackEnabled}" Margin="0,0,0,6" />
-                                <TextBlock Text="Duration (milliseconds)" Style="{StaticResource BodySecondary}" />
-                                <TextBox Text="{Binding FeedbackDuration, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
-                                         AutomationProperties.Name="Feedback duration" />
-                                <TextBlock Text="Position" Style="{StaticResource BodySecondary}" />
-                                <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding FeedbackPositions}" SelectedItem="{Binding FeedbackPosition}"
-                                          AutomationProperties.Name="Feedback position" Margin="0,3,0,8" />
-                                <TextBlock Text="Theme" Style="{StaticResource BodySecondary}" />
-                                <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding FeedbackThemes}" SelectedItem="{Binding FeedbackTheme}"
-                                          AutomationProperties.Name="Feedback theme" Margin="0,3,0,8" />
-                                <UniformGrid Columns="2">
-                                    <StackPanel>
-                                        <TextBlock Text="Width (optional)" Style="{StaticResource BodySecondary}" />
-                                        <TextBox Text="{Binding FeedbackWidth, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
-                                                 AutomationProperties.Name="Feedback width" />
+                            <Expander Style="{StaticResource DarkExpander}" Header="On-screen feedback">
+                                <StackPanel Margin="0,8,0,0">
+                                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Customize feedback" IsChecked="{Binding CustomFeedback}" />
+                                    <TextBlock Text="{Binding FeedbackInheritance}" Style="{StaticResource BodySecondary}" Margin="0,4,0,6" />
+                                    <StackPanel Visibility="{Binding CustomFeedback, Converter={StaticResource VisibleWhen}}">
+                                        <CheckBox Style="{StaticResource DarkCheckBox}" Content="Show level feedback" IsChecked="{Binding FeedbackEnabled}" Margin="0,0,0,6" />
+                                        <TextBlock Text="Duration (milliseconds)" Style="{StaticResource BodySecondary}" />
+                                        <TextBox Text="{Binding FeedbackDuration, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                                 AutomationProperties.Name="Feedback duration" />
+                                        <TextBlock Text="Position" Style="{StaticResource BodySecondary}" />
+                                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding FeedbackPositions}" SelectedItem="{Binding FeedbackPosition}"
+                                                  AutomationProperties.Name="Feedback position" Margin="0,3,0,8" />
+                                        <TextBlock Text="Theme" Style="{StaticResource BodySecondary}" />
+                                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding FeedbackThemes}" SelectedItem="{Binding FeedbackTheme}"
+                                                  AutomationProperties.Name="Feedback theme" Margin="0,3,0,8" />
+                                        <UniformGrid Columns="2">
+                                            <StackPanel>
+                                                <TextBlock Text="Width (optional)" Style="{StaticResource BodySecondary}" />
+                                                <TextBox Text="{Binding FeedbackWidth, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                                         AutomationProperties.Name="Feedback width" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="Height (optional)" Style="{StaticResource BodySecondary}" />
+                                                <TextBox Text="{Binding FeedbackHeight, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
+                                                         AutomationProperties.Name="Feedback height" />
+                                            </StackPanel>
+                                        </UniformGrid>
                                     </StackPanel>
-                                    <StackPanel>
-                                        <TextBlock Text="Height (optional)" Style="{StaticResource BodySecondary}" />
-                                        <TextBox Text="{Binding FeedbackHeight, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
-                                                 AutomationProperties.Name="Feedback height" />
-                                    </StackPanel>
-                                </UniformGrid>
-                            </StackPanel>
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

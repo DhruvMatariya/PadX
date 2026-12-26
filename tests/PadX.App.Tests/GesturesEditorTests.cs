@@ -120,6 +120,51 @@ public sealed class GesturesEditorTests
         Assert.Empty(Row(editor, GestureDirection.None).Minimum);
     }
 
+    [Fact]
+    public async Task GestureChoicesFilterTheAxisAndExplainFallbackAndStoredOnlyAssignments()
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        Assert.DoesNotContain(editor.VisibleBindings, row => row.Direction is GestureDirection.Left or GestureDirection.Right);
+        var up = Row(editor, GestureDirection.Up);
+        Assert.Contains("Brightness", up.RowStatus);
+        up.Action = editor.Actions.Single(choice => choice.Id == "volume");
+        up.Enabled = false;
+        Assert.Contains("Disabled", up.RowStatus);
+        Assert.Null(up.FallbackStatus);
+        up.ClearAssignmentCommand.Execute(null);
+        Assert.Contains("Brightness", up.RowStatus);
+
+        var tap = editor.VisibleBindings.Single(row => row.Gesture == GestureKind.Tap);
+        tap.Action = editor.Actions.Single(choice => choice.Id == "volume");
+        Assert.Contains("Stored only", tap.RowStatus);
+        Assert.False(tap.ShowLevelSettings);
+        Assert.Empty(editor.Errors);
+
+        Row(editor, GestureDirection.Left).Action = tap.Action;
+        Assert.False(editor.ApplyChangesCommand.CanExecute(null));
+        Assert.Contains(editor.Errors, error => error.Contains("long axis", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RestoringAssignmentsIsDraftOnlyAndLeavesOtherZonesUntouched()
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        Row(editor, GestureDirection.None).Action = editor.Actions.Single(choice => choice.Id == "volume");
+        editor.ApplyChangesCommand.Execute(null);
+        editor.Preview.SelectedZone = editor.Preview.Zones[1];
+        Row(editor, GestureDirection.None).Minimum = "12";
+        editor.Preview.SelectedZone = editor.Preview.Zones[0];
+        editor.RestoreDefaultAssignmentsCommand.Execute(null);
+
+        Assert.Equal("brightness", Row(editor, GestureDirection.None).Action?.Id);
+        Assert.Equal("volume", fixture.Manager.GetCurrent().DefaultProfile.Zones[0].Bindings[0].Action.Type);
+        editor.Preview.SelectedZone = editor.Preview.Zones[1];
+        Assert.Equal("12", Row(editor, GestureDirection.None).Minimum);
+        Assert.True(editor.IsDirty);
+    }
+
     private static GestureBindingDraft Row(GesturesViewModel editor, GestureDirection direction) =>
         editor.Bindings.Single(binding => binding.Gesture == GestureKind.Slide && binding.Direction == direction);
 

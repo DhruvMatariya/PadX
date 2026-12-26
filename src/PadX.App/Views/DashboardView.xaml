@@ -4,6 +4,7 @@
              xmlns:controls="clr-namespace:PadX.App.Controls"
              x:Name="Dashboard">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
         <controls:DashboardMetricColumnsConverter x:Key="MetricColumns" />
         <Style x:Key="MetricCard" TargetType="Border" BasedOn="{StaticResource Card}">
             <Setter Property="Margin" Value="0,0,10,10" />
@@ -11,31 +12,6 @@
         </Style>
         <Style x:Key="InspectionText" TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
             <Setter Property="Margin" Value="0,2" />
-        </Style>
-        <Style x:Key="NavigationButton" TargetType="Button">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-            <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource ZoneOutlineBrush}" />
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="ButtonSurface" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                                CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonSurface" Property="Background" Value="{StaticResource HoverBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="ButtonSurface" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
     </UserControl.Resources>
 
@@ -74,22 +50,24 @@
                         <TextBlock Text="{Binding Status.Label}" Style="{StaticResource SectionTitle}" Margin="0,3"
                                    AutomationProperties.LiveSetting="Polite" />
                         <TextBlock Text="{Binding Status.Detail}" Style="{StaticResource BodySecondary}" />
+                        <TextBlock Text="Saved changes need a Reader restart." Foreground="{StaticResource WarningBrush}"
+                                   TextWrapping="Wrap" Visibility="{Binding NeedsRestart, Converter={StaticResource VisibleWhenTrue}}" />
                         <TextBlock Text="{Binding Status.ExitCode, StringFormat='Exit code {0}', TargetNullValue=''}"
                                    Style="{StaticResource BodySecondary}" />
                         <WrapPanel Margin="0,6,0,0">
-                            <Button Content="Start" Command="{Binding StartCommand}" Padding="8,4" Margin="0,0,5,4" />
-                            <Button Content="Stop" Command="{Binding StopCommand}" Padding="8,4" Margin="0,0,5,4" />
-                            <Button Content="Restart" Command="{Binding RestartCommand}" Padding="8,4" Margin="0,0,5,4" />
+                            <Button Style="{StaticResource DarkButton}" Content="Start" Command="{Binding StartCommand}" Padding="8,4" Margin="0,0,5,4" />
+                            <Button Style="{StaticResource DarkButton}" Content="Stop" Command="{Binding StopCommand}" Padding="8,4" Margin="0,0,5,4" />
+                            <Button Style="{StaticResource DarkButton}" Content="Restart" Command="{Binding RestartCommand}" Padding="8,4" Margin="0,0,5,4" />
                         </WrapPanel>
                     </StackPanel>
                 </Border>
             </Grid>
         </Border>
 
-        <Expander Header="Reader diagnostics" Foreground="{StaticResource TextBrush}" DataContext="{Binding Reader}"
+        <Expander Style="{StaticResource DarkExpander}" Header="Reader diagnostics" Foreground="{StaticResource TextBrush}" DataContext="{Binding Reader}"
                   Margin="0,0,0,14">
             <StackPanel Margin="0,6,0,0">
-                <Button Content="Refresh Reader output" Command="{Binding RefreshDiagnosticsCommand}"
+                <Button Style="{StaticResource DarkButton}" Content="Refresh Reader output" Command="{Binding RefreshDiagnosticsCommand}"
                         HorizontalAlignment="Left" Padding="8,4" Margin="0,0,0,6" />
                 <TextBox Style="{StaticResource DarkTextInput}" Text="{Binding DiagnosticText, Mode=OneWay}"
                          IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="142"
@@ -241,7 +219,7 @@
                         </Style>
                     </StackPanel.Style>
                     <TextBlock Text="{Binding Preview.EmptyMessage}" Style="{StaticResource BodySecondary}" />
-                    <Button Content="Open Zone Editor" Style="{StaticResource NavigationButton}"
+                    <Button Style="{StaticResource DarkButton}" Content="Open Zone Editor"
                             HorizontalAlignment="Left" Margin="0,10,0,0"
                             Command="{Binding DataContext.OpenZoneEditorCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </StackPanel>
