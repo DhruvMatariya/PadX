@@ -25,7 +25,7 @@ public sealed class PadXEngine : IPadXEngine
     private Timer? tapTimer;
     private GestureEvent? deferredTap;
     private int slideFinger;
-    private double lastSlideY;
+    private double lastSlidePosition;
     private bool shuttingDown;
     private bool previewRequested;
     private bool previewContact;
@@ -235,9 +235,11 @@ public sealed class PadXEngine : IPadXEngine
                                 slideFinger = finger.Id;
                             if (finger.Id != slideFinger)
                                 continue;
+                            var position = slideBinding.Direction is GestureDirection.Left or GestureDirection.Right
+                                ? finger.X : finger.Y;
                             if (recognizer.SlideCompleted)
-                                actions.FinalMovement(finger.Y - lastSlideY);
-                            lastSlideY = finger.Y;
+                                actions.FinalMovement(position - lastSlidePosition);
+                            lastSlidePosition = position;
                         }
                     }
                     if (recognizer.IsSlideActive)

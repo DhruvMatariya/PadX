@@ -264,13 +264,14 @@ public sealed class LiveConfigurationTests
         Assert.Equal(before.ApplicationProfiles[1].Id, otherId);
 
         fixture.Confirmation.Accept = false;
-        page.DeleteProfileCommand.Execute(null);
+        await page.DeleteProfileCommand.ExecuteAsync(null);
         Assert.False(page.IsDirty);
         fixture.Confirmation.Accept = true;
-        page.DeleteProfileCommand.Execute(null);
+        await page.DeleteProfileCommand.ExecuteAsync(null);
         Assert.True(page.IsFallback);
-        Assert.Equal(2, fixture.Manager.GetCurrent().ApplicationProfiles.Count);
-        await page.ApplyChangesCommand.ExecuteAsync(null);
+        Assert.Single(fixture.Manager.GetCurrent().ApplicationProfiles);
+        Assert.False(page.IsDirty);
+        Assert.Single((await fixture.Storage.LoadAsync()).Configuration!.ApplicationProfiles);
 
         var after = fixture.Manager.GetCurrent();
         var expected = before with { ApplicationProfiles = [before.ApplicationProfiles[1]] };
@@ -666,13 +667,58 @@ public sealed class LiveConfigurationTests
         Assert.Null(editor.Bindings.Single(b => b.Gesture == GestureKind.Tap).Shortcut);
         editor.Profiles.SelectedId = id;
         Assert.Equal("Ctrl+Shift+S", editor.Bindings.Single(b => b.Gesture == GestureKind.Tap).RowStatus);
-        fixture.Profiles.DeleteProfileCommand.Execute(null);
-        await fixture.Profiles.ApplyChangesCommand.ExecuteAsync(null);
+        await fixture.Profiles.DeleteProfileCommand.ExecuteAsync(null);
         queued.Drain();
         Assert.Equal(persisted.DefaultProfile.Id, editor.Profiles.SelectedId);
         Assert.Equal(persisted.DefaultProfile.Id, fixture.Zones.Profiles.SelectedId);
         Assert.DoesNotContain(editor.Profiles.Options, item => item.Id == id);
         Assert.DoesNotContain(fixture.Zones.Profiles.Options, item => item.Id == id);
+    }
+
+    [Fact]
+    public async Task ConfirmedDeletionSyncsWithoutSavingOtherDrafts()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Process.StartAsync();
+        var page = fixture.Profiles;
+        var id = await AddProfile(page, "Editor", "editor.exe");
+        await AddProfile(page, "Notes", "notes.exe");
+        page.DisplayName = "Not saved yet";
+        page.SelectedProfile = page.Profiles.Single(p => p.Profile.Id == id);
+        fixture.Editor.Profiles.SelectedId = fixture.Zones.Profiles.SelectedId = id;
+        await page.DeleteProfileCommand.ExecuteAsync(null);
+        Assert.True(page.IsDirty);
+        Assert.Equal("Not saved yet", page.Profiles[1].Profile.DisplayName);
+        Assert.Equal("Notes", Assert.Single((await fixture.Storage.LoadAsync()).Configuration!.ApplicationProfiles).DisplayName);
+        Assert.DoesNotContain(fixture.Editor.Profiles.Options, p => p.Id == id);
+        Assert.DoesNotContain(fixture.Zones.Profiles.Options, p => p.Id == id);
+        Assert.Equal(fixture.Application.SavedRevision, fixture.Process.Status.LoadedRevision);
+        Assert.Equal(1, fixture.Launches);
+    }
+
+    [Fact]
+    public async Task HorizontalClipboardDirectionsCanBeSwappedAndReloadedIndependently()
+    {
+        await using var fixture = new Fixture();
+        var config = fixture.Manager.GetCurrent();
+        var profile = config.DefaultProfile;
+        var zone = profile.Zones[0] with { Geometry = new Zone("top", 0, 0, 1, .15), Bindings = [] };
+        Assert.Equal(ConfigurationStatus.Success, fixture.Manager.Apply(config with
+            { DefaultProfile = profile with { Zones = [zone] } }).Status);
+        var editor = fixture.Editor;
+        foreach (var direction in new[] { GestureDirection.Left, GestureDirection.Right })
+        {
+            var row = Pick(editor, direction);
+            row.Action = row.Choices.Single(a => a.Id == ActionConfig.ClipboardType);
+            row.HistoryDirection = row.HistoryChoices.Single(option => option != row.HistoryDirection);
+        }
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
+        var saved = (await fixture.Storage.LoadAsync()).Configuration!.DefaultProfile.Zones[0];
+        Assert.Equal(LevelOperation.Increase, saved.FindBinding(GestureKind.Slide, GestureDirection.Left)!.Operation);
+        Assert.Equal(LevelOperation.Decrease, saved.FindBinding(GestureKind.Slide, GestureDirection.Right)!.Operation);
+        Assert.Equal("Next item", Pick(editor, GestureDirection.Left).HistoryDirection.Label);
+        Assert.Equal("Previous item", Pick(editor, GestureDirection.Right).HistoryDirection.Label);
+        Assert.False(editor.IsDirty);
     }
 
     [Fact]

@@ -204,8 +204,44 @@ public sealed class GestureActionTests
             Assert.Null(fake.Final);
     }
 
+    [Theory]
+    [InlineData(GestureDirection.Left, null, -1)]
+    [InlineData(GestureDirection.Right, null, 1)]
+    [InlineData(GestureDirection.Left, LevelOperation.Increase, 1)]
+    [InlineData(GestureDirection.Right, LevelOperation.Decrease, -1)]
+    [InlineData(GestureDirection.Up, LevelOperation.Increase, 1)]
+    [InlineData(GestureDirection.Down, LevelOperation.Decrease, -1)]
+    public async Task ClipboardUsesChosenDirectionAndFinalAxisPosition(GestureDirection direction,
+        LevelOperation? operation, int expected)
+    {
+        var horizontal = direction is GestureDirection.Left or GestureDirection.Right;
+        var sign = direction is GestureDirection.Left or GestureDirection.Up ? -1 : 1;
+        var config = Config(History with { Direction = direction, Operation = operation });
+        var profile = config.DefaultProfile;
+        if (horizontal)
+            config = config with { DefaultProfile = profile with
+                { Zones = [profile.Zones[0] with { Geometry = new Zone("top", 0, 0, 1, .15) }] } };
+        var fake = new Fake();
+        await using var runner = fake.Runner();
+        var engine = new PadXEngine(config, runner);
+        void Sample(int ms, double travel, bool down = true)
+        {
+            var position = .5 + sign * travel;
+            engine.ProcessFrame(new ContactFrame(Frame(ms).Timestamp,
+                [new Contact(1, horizontal ? position : .08, horizontal ? .08 : position, down, true)]));
+        }
+        Sample(0, 0);
+        Sample(20, .1);
+        Assert.Equal("opened", await fake.Next());
+        Sample(40, .3);
+        Sample(60, .24);
+        Sample(80, .196, false);
+        Assert.Equal("closed", await fake.Next());
+        Assert.Equal(expected, fake.Final!.Value, 6);
+    }
+
     [Fact]
-    public async Task ClipboardRequiresOptInAndVerticalSlide()
+    public async Task ClipboardRequiresOptInAndCompatibleZoneAxis()
     {
         Assert.NotEmpty(ConfigurationValidator.Validate(Config(History with { Direction = GestureDirection.Left })));
         var fake = new Fake();

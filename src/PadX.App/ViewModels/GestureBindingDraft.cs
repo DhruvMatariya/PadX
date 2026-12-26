@@ -20,6 +20,8 @@ internal sealed record ActionChoice(string? Id, string Name, string Description,
     };
 }
 
+internal sealed record HistoryChoice(LevelOperation Value, string Label);
+
 internal sealed record CursorChoice(string Label, bool? Value);
 
 internal sealed partial class GestureBindingDraft : ObservableObject
@@ -37,6 +39,18 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     public bool BlocksFallback => Action?.Id == GestureBinding.NoAction;
     public IReadOnlyList<ActionChoice> Choices { get; }
     public bool ShowShortcut => Action?.Id == ActionConfig.ShortcutType;
+    public IReadOnlyList<HistoryChoice> HistoryChoices { get; } =
+        [new(LevelOperation.Decrease, "Previous item"), new(LevelOperation.Increase, "Next item")];
+    private HistoryChoice historyDirection;
+    public HistoryChoice HistoryDirection
+    {
+        get => historyDirection;
+        set
+        {
+            if (value != null && SetProperty(ref historyDirection, value))
+                OnPropertyChanged(nameof(RowStatus));
+        }
+    }
     public bool ShowClipboard => Action?.Id == ActionConfig.ClipboardType;
     public string ClipboardNote => global.ClipboardHistoryEnabled ? "Lift to copy. Two fingers cancel." :
         "Enable Clipboard History gestures in Settings to use this action.";
@@ -55,6 +69,7 @@ internal sealed partial class GestureBindingDraft : ObservableObject
         BlocksFallback ? "Unassigned · no action" : !HasAction ? FallbackStatus ?? "No assignment"
         : !Enabled ? $"{Action!.Name} · Disabled"
         : ShowShortcut ? Shortcut?.ToString() ?? "Record a shortcut"
+        : ShowClipboard ? $"Clipboard History · {HistoryDirection.Label}"
         : IsSavedOnly ? $"{Action!.Name} · Stored only" : ShowOperation ? $"{Action!.Name} · {Operation}" : $"{Action!.Name} · Enabled";
     private static readonly IReadOnlyList<CursorChoice> CursorOptions = [new("Inherit action default", null), new("On", true), new("Off", false)];
     public IReadOnlyList<CursorChoice> CursorChoices => CursorOptions;
@@ -116,13 +131,15 @@ internal sealed partial class GestureBindingDraft : ObservableObject
         Choices = actions.Where(choice => choice.Id switch
         {
             ActionConfig.ShortcutType => gesture is GestureKind.Tap or GestureKind.DoubleTap,
-            ActionConfig.ClipboardType => gesture == GestureKind.Slide && direction is GestureDirection.Up or GestureDirection.Down,
+            ActionConfig.ClipboardType => gesture == GestureKind.Slide && IsCompatible && direction != GestureDirection.None,
             _ => true
         }).ToArray();
+        var historyOperation = original?.Action.Type == ActionConfig.ClipboardType ? original.Operation : null;
+        historyDirection = HistoryChoices.Single(choice => choice.Value == (historyOperation ?? GestureBinding.ClipboardDefault(direction)));
         shortcut = original?.Action.Shortcut;
         clipboardSpeed = original?.Action.Type == ActionConfig.ClipboardType ? Format(original.Action.Sensitivity) : "";
         action = actions.FirstOrDefault(choice => choice.Id == original?.Action.Type) ?? actions[0];
-        operation = original?.Operation ?? GestureBinding.DefaultOperation(direction);
+        operation = (!ShowClipboard ? original?.Operation : null) ?? GestureBinding.DefaultOperation(direction);
         enabled = original is { IsSuppressed: false } ? original.Enabled : true;
         sensitivity = ShowClipboard ? "" : Format(original?.Action.Sensitivity);
         minimum = Format(original?.Action.Minimum);
@@ -198,7 +215,11 @@ internal sealed partial class GestureBindingDraft : ObservableObject
             if (!TrySensitivity(ClipboardSpeed, out var speed) || speed is < 1 or > 50)
                 error = "Choose a speed between 1 and 50.";
             return new(Gesture, new(id) { Sensitivity = speed, LockCursor = Cursor?.Value })
-                { Direction = Direction, Enabled = Enabled };
+            {
+                Direction = Direction, Enabled = Enabled,
+                Operation = original?.Operation == null && HistoryDirection.Value == GestureBinding.ClipboardDefault(Direction)
+                    ? null : HistoryDirection.Value
+            };
         }
 
         if (!TrySensitivity(Sensitivity, out var points) ||

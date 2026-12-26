@@ -68,7 +68,9 @@ internal sealed partial class TestTouchpadViewModel : ObservableObject, IDisposa
             var binding = zone.FindBinding(GestureKind.Slide, Direction);
             if (binding is { Enabled: true, Action.Type: ActionConfig.ClipboardType })
                 return manager.GetCurrent().Global.ClipboardHistoryEnabled
-                    ? $"Preview · {Direction} would open Clipboard History" : "Clipboard History gestures disabled";
+                    ? $"Preview · {Direction} would open Clipboard History · " +
+                      ((binding.Operation ?? GestureBinding.ClipboardDefault(Direction)) == LevelOperation.Increase
+                          ? "Next item" : "Previous item") : "Clipboard History gestures disabled";
             return binding is { Enabled: true, IsSuppressed: false }
                 ? $"Preview · {Direction} would trigger {binding.Action.Type} · {binding.Operation ?? GestureBinding.DefaultOperation(Direction)}"
                 : "Preview · no enabled action";

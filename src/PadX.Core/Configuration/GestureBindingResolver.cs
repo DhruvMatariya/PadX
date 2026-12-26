@@ -27,7 +27,12 @@ public sealed class GestureBindingResolver(LevelActionRegistry registry)
                 return null;
             return new(landingZone.Geometry.Id, gesture.Gesture, gesture.Direction, binding.Action,
                 binding.Action.Sensitivity ?? 12, configuration.Global.Feedback,
-                configuration.Global.CursorLock.Enabled && (binding.Action.LockCursor ?? true)) { ProfileId = profile.Id };
+                configuration.Global.CursorLock.Enabled && (binding.Action.LockCursor ?? true))
+            {
+                ProfileId = profile.Id,
+                DeltaMultiplier = binding.Operation is { } historyOperation &&
+                    historyOperation != GestureBinding.ClipboardDefault(gesture.Direction) ? -1 : 1
+            };
         }
 
         var sensitivity = ConfigurationPrecedence.ResolveSensitivity(configuration.Global, profile, landingZone, binding);

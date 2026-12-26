@@ -83,6 +83,10 @@ public sealed record GestureBinding(GestureKind Gesture, ActionConfig Action)
     public static LevelOperation DefaultOperation(GestureDirection direction) =>
         direction is GestureDirection.Left or GestureDirection.Up ? LevelOperation.Increase : LevelOperation.Decrease;
 
+    // History rows increase down the list. Older bindings omit operation.
+    public static LevelOperation ClipboardDefault(GestureDirection direction) =>
+        direction is GestureDirection.Left or GestureDirection.Up ? LevelOperation.Decrease : LevelOperation.Increase;
+
     public const string NoAction = "none";
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsSuppressed => Action?.Type == NoAction;

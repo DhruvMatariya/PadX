@@ -314,7 +314,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
 
                 if (Cancellation != null)
                 {
-                    offset += delta / usableTravel * sensitivity;
+                    offset += deltaMultiplier * delta / usableTravel * sensitivity;
                     signals.Writer.TryWrite(true);
                     return;
                 }

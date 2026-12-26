@@ -137,6 +137,10 @@
                             <Button Content="Clear" Click="ClearShortcut" Style="{StaticResource DarkButton}" Margin="0,0,0,4"/>
                         </WrapPanel>
                         <StackPanel Visibility="{Binding ShowClipboard, Converter={StaticResource VisibleWhen}}" Margin="0,8">
+                            <TextBlock Text="Selection direction" Style="{StaticResource BodySecondary}" />
+                            <ComboBox ItemsSource="{Binding HistoryChoices}" DisplayMemberPath="Label"
+                                      SelectedItem="{Binding HistoryDirection, Mode=TwoWay}" Style="{StaticResource DarkDropDown}"
+                                      AutomationProperties.Name="Clipboard selection direction" Margin="0,4,0,8" />
                             <TextBlock Text="{Binding ClipboardNote}" Style="{StaticResource BodySecondary}"/>
                             <TextBlock Text="Items per swipe (default 12)" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                             <TextBox Text="{Binding ClipboardSpeed, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Clipboard speed" Style="{StaticResource DarkTextInput}" Padding="6"/>

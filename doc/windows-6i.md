@@ -20,7 +20,7 @@ Use a normal user session. In Dashboard confirm Reader is running and the touchp
 - [ ] Create a profile for a known editor using Application Profiles. Apply and immediately open Gestures & Actions, Zone Editor and the Test Touchpad prediction list. Confirm the new profile appears without a restart.
 - [ ] Rename one of its zones and save. Choose that zone in Gestures & Actions, set a distinct action, sensitivity and enabled state, save and return to Zone Editor. Verify the same selection. Compare with the default and a second profile.
 - [ ] Leave a dirty draft and create another profile. Check that the new name appears while the draft remains intact. Decline a switch and verify edits survive. Confirm a switch and check the replacement layout.
-- [ ] Restart PadX. Verify saved assignments, stable identity and isolation. Delete the selected saved profile, apply and check that clean selectors return to default. With a dirty editor decline discard and verify that the deleted profile cannot be saved over the default.
+- [ ] Restart PadX. Verify saved assignments, stable identity and isolation. Confirm deletion of the selected saved profile and check that clean selectors return to default immediately without another Apply. Restart to confirm persistence. With a dirty editor decline discard and verify that the deleted profile cannot be saved over the default.
 
 ## Tap shortcuts
 
@@ -32,7 +32,7 @@ Use a normal user session. In Dashboard confirm Reader is running and the touchp
 
 ## Native Clipboard History
 
-- [ ] Enable Windows Settings → System → Clipboard → Clipboard history. Turn on Allow Clipboard History gestures in PadX Settings and save. Assign Slide up and Slide down separately on a vertical zone. Try different speeds.
+- [ ] Enable Windows Settings → System → Clipboard → Clipboard history. Turn on Allow Clipboard History gestures in PadX Settings and save. Assign Slide up and Slide down separately on a vertical zone. Try different speeds. Add a wide top zone and assign Slide left to Next item and Slide right to Previous item. Verify both directions, reverse mid-swipe, then swap the assignments and repeat after restarting.
 - [ ] Copy at least five distinct harmless snippets from two applications, including long and multiline text. Check Windows history independently, close its interface and return focus to the editor.
 - [ ] Swipe with PadX in the background. Verify real entries, bounded previews, highlighted middle row, count, no focus change and no simulated paste. If denied, repeat with PadX focused and record the difference. A denial is a limitation to investigate, not a successful selection.
 - [ ] Move slowly in each direction, reverse, reach both ends, then lift on a different row. Paste manually with Ctrl+V in the editor. Compare the complete pasted content with the original, including line breaks and text beyond the preview.

@@ -179,8 +179,8 @@ public static class ConfigurationValidator
 
         if (binding.Operation is { } operation && (!Enum.IsDefined(operation) ||
             binding.Gesture != GestureKind.Slide || binding.Direction == GestureDirection.None ||
-            binding.Action?.Type is not (DefaultSlideConfiguration.Volume or DefaultSlideConfiguration.Brightness)))
-            errors.Add(new(path + ".operation", "Increase and decrease require a directional volume or brightness slide."));
+            binding.Action?.Type is not (DefaultSlideConfiguration.Volume or DefaultSlideConfiguration.Brightness or ActionConfig.ClipboardType)))
+            errors.Add(new(path + ".operation", "Choose a directional volume, brightness or clipboard slide for this operation."));
 
         if (binding.Action?.Type == ActionConfig.ShortcutType)
         {
@@ -194,10 +194,10 @@ public static class ConfigurationValidator
             errors.Add(new(path + ".action.shortcut", "Only keyboard actions accept a shortcut."));
         if (binding.Action?.Type == ActionConfig.ClipboardType)
         {
-            if (binding.Gesture != GestureKind.Slide || binding.Direction is not (GestureDirection.Up or GestureDirection.Down) ||
+            if (binding.Gesture != GestureKind.Slide || binding.Direction == GestureDirection.None ||
                 binding.Feedback != null || binding.Action.Minimum != null || binding.Action.Maximum != null ||
                 binding.Action.Sensitivity is { } speed && (!double.IsFinite(speed) || speed < 1 || speed > 50))
-                errors.Add(new(path + ".action", "Clipboard History requires a vertical swipe and sensitivity from 1 to 50."));
+                errors.Add(new(path + ".action", "Clipboard History requires a directional swipe and sensitivity from 1 to 50."));
             return;
         }
         if (binding.IsSuppressed)

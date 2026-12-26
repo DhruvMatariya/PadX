@@ -292,19 +292,35 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     }
 
     [RelayCommand(CanExecute = nameof(CanModify))]
-    private void DeleteProfile()
+    private async Task DeleteProfileAsync(CancellationToken cancellationToken)
     {
-        if (!CanModify() || SelectedProfile is not { } item ||
-            !confirmation.Confirm("Delete application profile", $"Remove “{item.Profile.DisplayName}” and its zones and assignments on Apply?"))
+        if (!CanModify() || SelectedProfile is not { } item)
             return;
-        if (HasConflict || !ReferenceEquals(baseline, manager.GetCurrent()))
+        var expected = baseline;
+        var id = item.Profile.Id;
+        var saved = ProfilePicker.Find(expected, id) != null;
+        var prompt = saved
+            ? $"Delete “{item.Profile.DisplayName}” and its assignments now? This immediately saves and syncs the deletion. Other edits stay in your draft."
+            : $"Discard the unsaved profile “{item.Profile.DisplayName}”?";
+        if (!confirmation.Confirm("Delete application profile", prompt))
+            return;
+        if (HasConflict || !ReferenceEquals(expected, manager.GetCurrent()) || SelectedProfile != item)
         {
             Observe(manager.GetCurrent());
             return;
         }
-        Profiles = Profiles.Where(profile => profile != item).ToArray();
-        SelectedProfile = Profiles[0];
-        Message = "Profile marked for deletion. Apply to save the change.";
+        if (!saved)
+        {
+            Profiles = Profiles.Where(profile => profile != item).ToArray();
+            SelectedProfile = Profiles[0];
+            Message = "Unsaved profile discarded.";
+            return;
+        }
+        var proposed = expected with
+        {
+            ApplicationProfiles = expected.ApplicationProfiles.Where(profile => profile.Id != id).ToArray()
+        };
+        await CommitAsync(proposed, cancellationToken, item);
     }
 
     [RelayCommand(CanExecute = nameof(CanAddRule))]
@@ -354,7 +370,11 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         Refresh();
         if (!CanApply())
             return;
-        var draft = Draft();
+        await CommitAsync(Draft(), cancellationToken);
+    }
+
+    private async Task CommitAsync(PadXConfiguration draft, CancellationToken cancellationToken, ProfileListItem? deleted = null)
+    {
         saving = true;
         Refresh();
         try
@@ -363,7 +383,25 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             if (disposed)
                 return;
             if (result.Desktop is { Status: ConfigurationStatus.Success, Configuration: { } applied })
-                Reload(applied);
+            {
+                if (deleted == null)
+                    Reload(applied);
+                else
+                {
+                    // The manager snapshots collections. Rebase unchanged rows, keeping other local edits.
+                    var remaining = Profiles.Where(row => row != deleted).ToArray();
+                    foreach (var row in remaining)
+                        if (ProfilePicker.Find(baseline, row.Profile.Id) == row.Profile &&
+                            ProfilePicker.Find(applied, row.Profile.Id) is { } fresh)
+                            row.Update(fresh);
+                    baseline = applied;
+                    Profiles = remaining;
+                    selectedProfile = remaining[0];
+                    RuleError = null;
+                    NotifySelection();
+                    Refresh();
+                }
+            }
             Observe(manager.GetCurrent());
             Message = result.Message;
         }
@@ -504,5 +542,6 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         manager.ConfigurationChanged -= OnConfigurationChanged;
         RefreshApplicationsCommand.Cancel();
         ApplyChangesCommand.Cancel();
+        DeleteProfileCommand.Cancel();
     }
 }
