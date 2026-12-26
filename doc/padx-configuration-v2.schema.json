@@ -122,12 +122,24 @@
         "gesture": { "enum": ["tap", "doubleTap", "hold", "slide"] },
         "enabled": { "type": "boolean", "default": true },
         "direction": { "enum": ["none", "left", "right", "up", "down"], "default": "none" },
+        "operation": { "enum": ["increase", "decrease"] },
         "action": { "$ref": "#/$defs/action" },
         "feedback": { "anyOf": [{ "$ref": "#/$defs/feedback" }, { "type": "null" }] }
       },
       "if": { "properties": { "gesture": { "const": "slide" } } },
       "else": { "properties": { "direction": { "const": "none" } } },
       "allOf": [
+        {
+          "if": { "required": ["operation"] },
+          "then": {
+            "required": ["direction"],
+            "properties": {
+              "gesture": { "const": "slide" },
+              "direction": { "enum": ["left", "right", "up", "down"] },
+              "action": { "properties": { "type": { "enum": ["volume", "brightness"] } } }
+            }
+          }
+        },
         {
           "if": { "properties": { "action": { "properties": { "type": { "const": "none" } } } } },
           "then": {

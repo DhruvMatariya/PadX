@@ -327,6 +327,12 @@ Zone Editor and Gestures & Actions share a profile picker keyed by stable ID. Ea
 
 Zone Editor offers Load Active Layout when the draft conflicts and keeps Restore Default Zones scoped to the selected profile. Gestures & Actions keeps Retry Sync, synchronization status, and diagnostics. Manual Reader restart remains on Dashboard.
 
+### Milestone 6G — Application discovery and directional operations
+
+The application picker gathers user and common Start Menu shortcuts, App Paths and executable DisplayIcon registrations in user and machine registry views. Discovery runs on demand off the UI thread. The catalog merges identical normalized paths case-insensitively and uses shortcut names, registration names or file metadata and available icons for display. Browse checks a local Windows executable. Profiles save only the executable basename, so two installations with the same basename share foreground matching. Packaged applications and launchers may lack a usable target.
+
+V2 directional volume and brightness slide bindings accept an optional `operation` of `increase` or `decrease`. Omission retains Left/Up increase and Right/Down decrease. Shared bindings omit the field. The resolver fixes the multiplier when the slide locks. The runner applies it once to signed movement before scaling and coalescing. Reversals stay on the locked action. Live updates use the same full snapshot and acknowledgement channel. Older strict Readers reject the added field, so distribute the bundled pair together.
+
 ## Initial frontend prompt for Codex
 
 > Read this guide. Create IEdgePadEngine, its data types and a FakeEngine that emits sample touches. Then build EdgePad.App in WPF with MVVM: the editor screen, settings screen and tray menu, using only the interface. Keep styles in one resource dictionary so they are easy to change.

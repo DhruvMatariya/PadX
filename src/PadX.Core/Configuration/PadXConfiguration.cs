@@ -67,8 +67,15 @@ public sealed record ZoneConfiguration(Zone Geometry, string DisplayName, IReadO
         Bindings.FirstOrDefault(binding => binding.Gesture == gesture && binding.Direction == GestureDirection.None);
 }
 
+public enum LevelOperation { Increase, Decrease }
+
 public sealed record GestureBinding(GestureKind Gesture, ActionConfig Action)
 {
+    public LevelOperation? Operation { get; init; }
+
+    public static LevelOperation DefaultOperation(GestureDirection direction) =>
+        direction is GestureDirection.Left or GestureDirection.Up ? LevelOperation.Increase : LevelOperation.Decrease;
+
     public const string NoAction = "none";
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsSuppressed => Action?.Type == NoAction;

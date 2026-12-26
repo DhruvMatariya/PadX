@@ -71,8 +71,8 @@
                              Style="{StaticResource DarkTextInput}" />
                     <TextBlock Text="{Binding NameError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
                     <CheckBox Content="Enabled" IsChecked="{Binding Enabled}" Style="{StaticResource DarkCheckBox}" Margin="0,8,0,14" />
-                    <TextBlock Text="Matching executables" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Text="Enter exact executable names like WINWORD.EXE or Code.exe. Case is ignored. The first enabled match in the profile list wins. A website uses its browser’s executable."
+                    <TextBlock Text="Assigned applications" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Add one or more apps. PadX matches executable names regardless of case. All tabs in a browser share its profile."
                                Style="{StaticResource BodySecondary}" Margin="0,4,0,8" />
                     <ItemsControl ItemsSource="{Binding Rules}">
                         <ItemsControl.ItemTemplate>
@@ -86,6 +86,47 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <TextBlock Text="Find an application" Style="{StaticResource SectionTitle}" Margin="0,12,0,6" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Clear search" Command="{Binding ClearSearchCommand}"
+                                Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
+                        <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
+                                 AutomationProperties.Name="Search applications by name or executable"
+                                 Style="{StaticResource DarkTextInput}" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding DiscoveryStatus}" Style="{StaticResource BodySecondary}" Margin="0,5"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Text="{Binding DiscoveryError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+                    <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedApplication, Mode=TwoWay}"
+                             AutomationProperties.Name="Installed applications" MaxHeight="194" Background="Transparent"
+                             BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ItemContainerStyle="{StaticResource SidebarItem}">
+                        <ListBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding AssignApplicationCommand}" />
+                        </ListBox.InputBindings>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel ToolTip="{Binding Path}">
+                                    <Image Source="{Binding Icon}" Width="28" Height="28" Margin="0,0,12,0" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource BodySecondary}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="Add selected app" Command="{Binding AssignApplicationCommand}"
+                                Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
+                        <Button Content="Clear selection" Command="{Binding ClearSelectionCommand}"
+                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                        <Button Content="Browse for executable…" Command="{Binding BrowseApplicationCommand}"
+                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                        <Button Content="Refresh" Command="{Binding RefreshApplicationsCommand}"
+                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                    </WrapPanel>
+                    <Expander Header="Enter an executable name manually" Style="{StaticResource DarkExpander}">
                     <DockPanel Margin="0,4,0,0">
                         <Button DockPanel.Dock="Right" Content="Add Rule" Command="{Binding AddRuleCommand}"
                                 Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
@@ -96,6 +137,7 @@
                             </TextBox.InputBindings>
                         </TextBox>
                     </DockPanel>
+                    </Expander>
                     <TextBlock Text="{Binding RuleError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" />
                     <TextBlock Text="{Binding RulesError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />

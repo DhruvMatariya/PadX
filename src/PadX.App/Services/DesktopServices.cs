@@ -36,6 +36,7 @@ internal static class DesktopServices
         services.AddSingleton<IZoneEditorConfirmation, WpfZoneEditorConfirmation>();
         services.AddSingleton<ZoneEditorViewModel>();
         services.AddSingleton<GesturesViewModel>();
+        services.AddSingleton<IApplicationDiscovery, WindowsApplicationDiscovery>();
         services.AddSingleton<ApplicationProfilesViewModel>();
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<ShellNavigation>();

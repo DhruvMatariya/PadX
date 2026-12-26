@@ -21,6 +21,9 @@
         "bindings": [{
           "gesture": "slide",
           "action": { "type": "volume", "sensitivity": 550, "minimum": 5, "maximum": 100 }
+        }, {
+          "gesture": "slide", "direction": "up", "operation": "increase",
+          "action": { "type": "volume", "sensitivity": 550, "minimum": 5, "maximum": 100 }
         }]
       }
     ]

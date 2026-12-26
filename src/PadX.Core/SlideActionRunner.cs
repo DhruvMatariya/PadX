@@ -49,7 +49,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
             if (active is { } current)
             {
                 if (current.Key == key)
-                    current.Execute(-gesture.Delta);
+                    current.Execute(gesture.Delta);
                 return;
             }
 
@@ -72,7 +72,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
 
             var requiresLock = resolved?.LockCursor ??
                 (cursorLockEnabled && (config.LockCursor ?? Registry.LocksByDefault(config.Type)));
-            var slide = new Slide(key, config, sensitivity, usableTravel, minimum, maximum,
+            var slide = new Slide(key, config, resolved?.DeltaMultiplier ?? -1, sensitivity, usableTravel, minimum, maximum,
                 requiresLock ? cursorLock : null, diagnostic, resolved?.Feedback ?? LevelFeedback.DefaultSettings);
             active = slide;
             outstanding.Add(slide);
@@ -217,7 +217,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
         }
     }
 
-    private sealed class Slide((DateTimeOffset, int, string) key, ActionConfig action, double sensitivity, double usableTravel,
+    private sealed class Slide((DateTimeOffset, int, string) key, ActionConfig action, int deltaMultiplier, double sensitivity, double usableTravel,
         int minimum, int maximum, ICursorLock? cursorLock, Action<string>? diagnostic, FeedbackConfiguration feedback) : IAction
     {
         private readonly object gate = new();
@@ -251,7 +251,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
                 if (ended)
                     return;
 
-                var points = Math.Clamp(delta / usableTravel * sensitivity, -100, 100);
+                var points = Math.Clamp(deltaMultiplier * delta / usableTravel * sensitivity, -100, 100);
                 pending = pending is { } batch
                     ? batch.Append(points, Minimum, Maximum)
                     : new Adjustment(points, Minimum, Maximum);

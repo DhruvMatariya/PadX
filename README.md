@@ -31,6 +31,8 @@ Open **Zone Editor** to add, rename, enable, disable, or delete zones in a draft
 
 Open **Gestures & Actions**, choose the profile and zone, and select a gesture. **Volume** or **Brightness** on a direction overrides the shared slide. **Unassigned · do nothing** blocks that direction, as does disabling its assignment. Choose **No override** to let the shared slide take over. Tap, double tap, and hold can be stored in V2. Volume and brightness currently run on slides. **Restore Default Assignments** prepares the selected zone’s factory bindings in the draft.
 
+For a directional Volume or Brightness slide, choose **Increase** or **Decrease** under **Operation**. For example, on a horizontal zone set Left to Volume / Increase and Right to Volume / Decrease, or swap the two operations. Existing configurations and shared slides use Left and Up to increase, Right and Down to decrease. Reversing during a swipe reverses the current adjustment. Update the desktop and Reader together before using explicit operations.
+
 Leave sensitivity blank to inherit from the zone, profile, global settings, or built-in default, in that order. Sensitivity uses percentage points per usable zone length. Each binding can also set level limits, override feedback, and configure cursor locking subject to the global cursor-lock setting.
 
 **Apply, Save & Sync** waits for the desktop-owned Reader to acknowledge the saved revision. If Reader is stopped, the next start loads it. If the file was saved and live sync failed, use **Retry Sync**. The Dashboard provides **Restart Reader** for recovery.
@@ -39,7 +41,7 @@ Leave sensitivity blank to inherit from the zone, profile, global settings, or b
 
 ### Manage application profiles
 
-Open **Application Profiles** and select **New Profile**. Give it a name and add one or more executable basenames such as `WINWORD.EXE`, `chrome.exe`, or `Code.exe`. New profiles copy the current applied default layout and assignments. Each gets a stable ID that stays the same when renamed. Select **Apply, Save & Sync** to save profile changes before editing its zones and actions in the other pages. Profile metadata, zones, and assignments are all part of the same V2 configuration.
+Open **Application Profiles** and select **New Profile**. Search by app name or executable, choose a result, then use **Add selected app** or press Enter in the list. Repeat for additional apps. Give the profile a name. Use **Browse for executable** for portable Windows apps or **Refresh** after installing software. You can also type a basename under the manual entry option. New profiles copy the current applied default layout and assignments. Each gets a stable ID that stays the same when renamed. Select **Apply, Save & Sync** to save profile changes before editing its zones and actions in the other pages. Profile metadata, zones, and assignments are all part of the same V2 configuration.
 
 Names match the foreground executable exactly, ignoring case. Use a browser’s executable to match websites running in it. The manager prevents new duplicate rules. If a loaded V2 file already contains duplicates across profiles, the first enabled match in list order wins. An unknown, inaccessible, or unmatched executable uses the always-enabled default fallback. Disabled profiles stay editable. Deleting a profile requires confirmation and takes effect on Apply.
 

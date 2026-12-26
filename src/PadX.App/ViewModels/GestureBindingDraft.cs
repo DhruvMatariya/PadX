@@ -36,12 +36,17 @@ internal sealed partial class GestureBindingDraft : ObservableObject
     public bool HasAction => Action?.Id is not (null or GestureBinding.NoAction);
     public bool BlocksFallback => Action?.Id == GestureBinding.NoAction;
     public bool ShowLevelSettings => HasAction && IsCompatible && Gesture == GestureKind.Slide;
+    public bool ShowOperation => ShowLevelSettings && Direction != GestureDirection.None &&
+        Action?.Id is DefaultSlideConfiguration.Volume or DefaultSlideConfiguration.Brightness;
+    public LevelOperation[] Operations { get; } = Enum.GetValues<LevelOperation>();
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RowStatus))]
+    private LevelOperation operation;
     public bool IsSavedOnly => Gesture != GestureKind.Slide;
     [ObservableProperty] private string? fallbackStatus;
     public string RowStatus => !IsCompatible ? "Unavailable on this axis" :
         BlocksFallback ? "Unassigned · no action" : !HasAction ? FallbackStatus ?? "No assignment"
         : !Enabled ? $"{Action!.Name} · Disabled"
-        : IsSavedOnly ? $"{Action!.Name} · Stored only" : $"{Action!.Name} · Enabled";
+        : IsSavedOnly ? $"{Action!.Name} · Stored only" : ShowOperation ? $"{Action!.Name} · {Operation}" : $"{Action!.Name} · Enabled";
     private static readonly IReadOnlyList<CursorChoice> CursorOptions = [new("Inherit action default", null), new("On", true), new("Off", false)];
     public IReadOnlyList<CursorChoice> CursorChoices => CursorOptions;
     public FeedbackPosition[] FeedbackPositions { get; } = Enum.GetValues<FeedbackPosition>();
@@ -100,7 +105,8 @@ internal sealed partial class GestureBindingDraft : ObservableObject
             : direction == GestureDirection.None ? "Fallback for either direction along the zone’s long axis."
             : "This direction overrides the shared slide. Unassigned and disabled assignments block it.";
         action = actions.FirstOrDefault(choice => choice.Id == original?.Action.Type) ?? actions[0];
-        enabled = original?.Enabled ?? true;
+        operation = original?.Operation ?? GestureBinding.DefaultOperation(direction);
+        enabled = original is { IsSuppressed: false } ? original.Enabled : true;
         sensitivity = Format(original?.Action.Sensitivity);
         minimum = Format(original?.Action.Minimum);
         maximum = Format(original?.Action.Maximum);
@@ -140,6 +146,7 @@ internal sealed partial class GestureBindingDraft : ObservableObject
         OnPropertyChanged(nameof(HasAction));
         OnPropertyChanged(nameof(BlocksFallback));
         OnPropertyChanged(nameof(ShowLevelSettings));
+        OnPropertyChanged(nameof(ShowOperation));
         OnPropertyChanged(nameof(EffectiveSensitivity));
         OnPropertyChanged(nameof(RowStatus));
     }
@@ -186,7 +193,12 @@ internal sealed partial class GestureBindingDraft : ObservableObject
         return new GestureBinding(Gesture, new(id)
         {
             Sensitivity = points, Minimum = min, Maximum = max, LockCursor = Cursor?.Value
-        }) { Direction = Direction, Enabled = Enabled, Feedback = feedback };
+        })
+        {
+            Direction = Direction, Enabled = Enabled, Feedback = feedback,
+            Operation = ShowOperation && (original?.Operation != null || original?.Action.Type != id ||
+                Operation != GestureBinding.DefaultOperation(Direction)) ? Operation : null
+        };
     }
 
     private static string Format<T>(T? value) where T : struct, IFormattable =>

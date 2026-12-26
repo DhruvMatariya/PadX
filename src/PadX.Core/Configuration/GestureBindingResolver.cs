@@ -5,6 +5,8 @@ public sealed record ResolvedBinding(
     string ZoneId, GestureKind Gesture, GestureDirection Direction, ActionConfig Action,
     double Sensitivity, FeedbackConfiguration Feedback, bool LockCursor)
 {
+    // Resolve polarity once at lock so reversing travel reverses the same adjustment.
+    public int DeltaMultiplier { get; init; } = -1;
     public string? ProfileId { get; init; }
 }
 
@@ -31,6 +33,8 @@ public sealed class GestureBindingResolver(LevelActionRegistry registry)
             ConfigurationPrecedence.ResolveFeedback(configuration.Global, binding),
             configuration.Global.CursorLock.Enabled && (action.LockCursor ?? registration.LockCursorByDefault))
         {
+            DeltaMultiplier = binding.Operation is { } operation &&
+                operation != GestureBinding.DefaultOperation(gesture.Direction) ? 1 : -1,
             ProfileId = profile.Id
         };
     }

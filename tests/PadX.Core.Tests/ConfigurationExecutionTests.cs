@@ -374,6 +374,53 @@ public sealed class ConfigurationExecutionTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [Theory]
+    [InlineData(GestureDirection.Left, LevelOperation.Increase, 60)]
+    [InlineData(GestureDirection.Left, LevelOperation.Decrease, 40)]
+    [InlineData(GestureDirection.Right, LevelOperation.Increase, 60)]
+    [InlineData(GestureDirection.Right, LevelOperation.Decrease, 40)]
+    [InlineData(GestureDirection.Up, LevelOperation.Increase, 60)]
+    [InlineData(GestureDirection.Down, LevelOperation.Decrease, 40)]
+    [InlineData(GestureDirection.Up, LevelOperation.Decrease, 40)]
+    [InlineData(GestureDirection.Down, LevelOperation.Increase, 60)]
+    [InlineData(GestureDirection.Right, null, 40)]
+    [InlineData(GestureDirection.Left, null, 60)]
+    public async Task DirectionalOperationControlsLevelAndReversal(GestureDirection direction, LevelOperation? operation, int target)
+    {
+        var horizontal = direction is GestureDirection.Left or GestureDirection.Right;
+        var sign = direction is GestureDirection.Left or GestureDirection.Up ? -1 : 1;
+        var action = horizontal ? "volume" : "brightness";
+        var defaults = PadXConfiguration.CreateDefault();
+        var binding = new GestureBinding(GestureKind.Slide, new(action)) { Direction = direction, Operation = operation };
+        var zone = new ZoneConfiguration(new("test", 0, 0, horizontal ? 1 : .2, horizontal ? .2 : 1), "Test", [binding]);
+        var config = defaults with { DefaultProfile = defaults.DefaultProfile with { Zones = [zone] } };
+        var hardware = new Hardware();
+        await using var runner = hardware.CreateRunner();
+        var engine = new PadXEngine(config, runner);
+        void Move(int time, double distance) => engine.ProcessFrame(horizontal
+            ? Frame(time, .5 + distance * sign, .1) : Frame(time, .1, .5 + distance * sign));
+        Move(0, 0);
+        Move(10, .05);
+        Move(20, .07);
+        Assert.Equal((action, target), await hardware.NextWrite());
+        Assert.Equal(new LevelFeedback(action, target), await hardware.NextFeedback());
+        Move(30, .05);
+        Assert.Equal((action, 50), await hardware.NextWrite());
+    }
+
+    [Fact]
+    public void OperationsRequireADirectionalLevelBinding()
+    {
+        var binding = new GestureBinding(GestureKind.Slide, new("volume")) { Operation = LevelOperation.Increase };
+        foreach (var invalid in new[]
+        {
+            binding, binding with { Gesture = GestureKind.Tap },
+            binding with { Direction = GestureDirection.Up, Action = new("none"), Enabled = false },
+            binding with { Direction = GestureDirection.Up, Operation = (LevelOperation)99 }
+        })
+            Assert.Contains(ConfigurationValidator.Validate(RightBindings(invalid)), error => error.Path.EndsWith(".operation"));
+    }
+
     private static PadXConfiguration RightBindings(params GestureBinding[] bindings)
     {
         var defaults = PadXConfiguration.CreateDefault();

@@ -168,6 +168,11 @@ public static class ConfigurationValidator
         else if (!gestures.Add((binding.Gesture, binding.Direction)))
             errors.Add(new(path, "This gesture and direction are already bound in the zone."));
 
+        if (binding.Operation is { } operation && (!Enum.IsDefined(operation) ||
+            binding.Gesture != GestureKind.Slide || binding.Direction == GestureDirection.None ||
+            binding.Action?.Type is not (DefaultSlideConfiguration.Volume or DefaultSlideConfiguration.Brightness)))
+            errors.Add(new(path + ".operation", "Increase and decrease require a directional volume or brightness slide."));
+
         if (binding.IsSuppressed)
         {
             if (binding.Enabled || binding.Action != new ActionConfig(GestureBinding.NoAction) || binding.Feedback is not null)

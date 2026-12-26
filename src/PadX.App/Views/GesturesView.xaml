@@ -135,6 +135,11 @@
                         </WrapPanel>
                         <TextBlock Text="{Binding FallbackStatus}" Style="{StaticResource BodySecondary}" />
                         <StackPanel Visibility="{Binding ShowLevelSettings, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
+                            <StackPanel Visibility="{Binding ShowOperation, Converter={StaticResource VisibleWhen}}">
+                                <TextBlock Text="Operation" Style="{StaticResource BodySecondary}" />
+                                <ComboBox ItemsSource="{Binding Operations}" SelectedItem="{Binding Operation, Mode=TwoWay}"
+                                          AutomationProperties.Name="Slide operation" Style="{StaticResource DarkDropDown}" Margin="0,4,0,8" />
+                            </StackPanel>
                             <TextBlock Text="Sensitivity" Style="{StaticResource BodySecondary}" />
                             <TextBox Text="{Binding Sensitivity, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
                                      AutomationProperties.Name="Sensitivity override" />

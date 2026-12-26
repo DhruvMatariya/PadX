@@ -39,8 +39,9 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
 
     public ApplicationProfilesViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
         IZoneEditorConfirmation confirmation, ConfigurationApplication? application = null,
-        ReaderControlsViewModel? reader = null)
+        ReaderControlsViewModel? reader = null, IApplicationDiscovery? discovery = null)
     {
+        this.discovery = discovery;
         this.manager = manager;
         this.dispatcher = dispatcher;
         this.confirmation = confirmation;
@@ -49,6 +50,116 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         baseline = manager.GetCurrent();
         manager.ConfigurationChanged += OnConfigurationChanged;
         Reload(manager.GetCurrent());
+    }
+
+    private readonly IApplicationDiscovery? discovery;
+    private IReadOnlyList<DiscoveredApplication> catalog = [];
+    private bool loaded;
+    [ObservableProperty] private string search = "";
+    [ObservableProperty] private string? discoveryError;
+    [ObservableProperty] private bool loading;
+    [ObservableProperty] private DiscoveredApplication? selectedApplication;
+    [ObservableProperty] private IReadOnlyList<DiscoveredApplication> results = [];
+
+    public string DiscoveryStatus => Loading ? "Finding installed applications…" :
+        Results.Count > 0 ? $"{Results.Count} applications" :
+        "No matching applications. Try another search or browse for an executable.";
+
+    private void EnsureDiscovery()
+    {
+        SelectedApplication = null;
+        Search = "";
+        if (CanEdit && discovery != null && !loaded && !Loading)
+            RefreshApplicationsCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private async Task RefreshApplicationsAsync(CancellationToken token)
+    {
+        if (discovery == null || Loading)
+            return;
+        Loading = true;
+        DiscoveryError = null;
+        SelectedApplication = null;
+        OnPropertyChanged(nameof(DiscoveryStatus));
+        try
+        {
+            catalog = await discovery.DiscoverAsync(token);
+            loaded = true;
+            Filter();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            DiscoveryError = $"Discovery failed. Refresh or browse for an executable. {error.Message}";
+        }
+        finally
+        {
+            Loading = false;
+            OnPropertyChanged(nameof(DiscoveryStatus));
+        }
+    }
+
+    private void Filter()
+    {
+        var query = Search.Trim();
+        Results = catalog.Where(app => app.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            app.Executable.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (SelectedApplication != null && !Results.Contains(SelectedApplication))
+            SelectedApplication = null;
+        OnPropertyChanged(nameof(DiscoveryStatus));
+    }
+
+    partial void OnSearchChanged(string value) => Filter();
+
+    [RelayCommand]
+    private void ClearSearch() => Search = "";
+
+    [RelayCommand]
+    private void ClearSelection() => SelectedApplication = null;
+
+    private bool CanAssign() => CanModify() && SelectedApplication != null;
+
+    partial void OnSelectedApplicationChanged(DiscoveredApplication? value) =>
+        AssignApplicationCommand.NotifyCanExecuteChanged();
+
+    [RelayCommand(CanExecute = nameof(CanAssign))]
+    private void AssignApplication()
+    {
+        if (CanAssign())
+            Assign(SelectedApplication!);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanModify))]
+    private void BrowseApplication()
+    {
+        var target = SelectedProfile;
+        try
+        {
+            if (CanModify() && discovery?.Browse() is { } app && target == SelectedProfile)
+                Assign(app);
+        }
+        catch (Exception error)
+        {
+            RuleError = $"Could not open application. {error.Message}";
+        }
+    }
+
+    private void Assign(DiscoveredApplication app)
+    {
+        if (!CanModify())
+            return;
+        if (!string.IsNullOrWhiteSpace(RuleText))
+        {
+            RuleError = "Add or clear the typed executable name first.";
+            return;
+        }
+        AddExecutable(app.Executable);
+        if (RuleError == null)
+        {
+            SelectedApplication = null;
+            Search = "";
+        }
     }
 
     public ReaderControlsViewModel? Reader { get; }
@@ -70,6 +181,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
                 return;
             RuleError = null;
             NotifySelection();
+            EnsureDiscovery();
             Refresh();
         }
     }
@@ -176,7 +288,11 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     {
         if (!CanAddRule())
             return;
-        var executable = RuleText.Trim();
+        AddExecutable(RuleText.Trim());
+    }
+
+    private void AddExecutable(string executable)
+    {
         if (!ConfigurationValidator.IsExecutableName(executable))
             RuleError = "Enter an executable name ending in .exe, without a path or wildcard.";
         else if (Profiles.FirstOrDefault(item => HasRule(item, executable)) is { } duplicate)
@@ -288,6 +404,8 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         CreateProfileCommand.NotifyCanExecuteChanged();
         DeleteProfileCommand.NotifyCanExecuteChanged();
         AddRuleCommand.NotifyCanExecuteChanged();
+        AssignApplicationCommand.NotifyCanExecuteChanged();
+        BrowseApplicationCommand.NotifyCanExecuteChanged();
         RemoveRuleCommand.NotifyCanExecuteChanged();
         ReloadActiveProfilesCommand.NotifyCanExecuteChanged();
         ApplyChangesCommand.NotifyCanExecuteChanged();
@@ -321,6 +439,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         HasConflict = false;
         RuleError = null;
         NotifySelection();
+        EnsureDiscovery();
         Refresh();
     }
 
@@ -328,6 +447,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     {
         disposed = true;
         manager.ConfigurationChanged -= OnConfigurationChanged;
+        RefreshApplicationsCommand.Cancel();
         ApplyChangesCommand.Cancel();
     }
 }

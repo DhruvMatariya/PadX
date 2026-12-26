@@ -398,6 +398,111 @@ public sealed class LiveConfigurationTests
         Assert.Equal("Left edge", dashboard.Preview.Zones[0].Name);
     }
 
+    [Fact]
+    public async Task LiveOperationChangeTakesEffectOnlyOnNextLandingAndSurvivesExport()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Process.StartAsync();
+        var editor = fixture.Editor;
+        var up = Pick(editor, GestureDirection.Up);
+        up.Action = editor.Actions.Single(action => action.Id == "brightness");
+        Assert.True(up.ShowOperation);
+        Assert.False(Pick(editor, GestureDirection.None).ShowOperation);
+        var child = fixture.Child!;
+        child.Frame(0, .6);
+        up.Operation = LevelOperation.Decrease;
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
+        child.Frame(20, .55);
+        child.Frame(40, .53);
+        child.Frame(60, .53, false);
+        Assert.True(await fixture.Levels.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)) > 50);
+        child.Slide(120, -.05);
+        Assert.True(await fixture.Levels.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)) < 50);
+        Assert.Equal(1, fixture.Launches);
+        Assert.Equal(fixture.Application.SavedRevision, fixture.Process.Status.LoadedRevision);
+        var path = Path.Combine(fixture.DirectoryPath, "operations.json");
+        await fixture.Storage.ExportAsync(fixture.Manager.GetCurrent(), path);
+        var saved = (await fixture.Storage.ImportAsync(path)).Configuration!;
+        Assert.Equal(LevelOperation.Decrease, saved.DefaultProfile.Zones[0].FindBinding(GestureKind.Slide, GestureDirection.Up)?.Operation);
+        Assert.Null(saved.DefaultProfile.Zones[0].FindBinding(GestureKind.Slide, GestureDirection.Down)?.Operation);
+    }
+
+    [Fact]
+    public async Task PickerSearchRefreshBrowseAndDuplicateChecksShareProfileRules()
+    {
+        await using var fixture = new Fixture();
+        var discovery = new Discovery();
+        using var page = new ApplicationProfilesViewModel(fixture.Manager, new InlineDispatcher(), new Approve(),
+            fixture.Application, fixture.Controls, discovery);
+        page.CreateProfileCommand.Execute(null);
+        Assert.Contains("failed", page.DiscoveryError);
+        await page.RefreshApplicationsCommand.ExecuteAsync(null);
+        Assert.Null(page.DiscoveryError);
+        page.Search = "STUDIO";
+        page.SelectedApplication = Assert.Single(page.Results);
+        page.ClearSelectionCommand.Execute(null);
+        Assert.False(page.AssignApplicationCommand.CanExecute(null));
+        page.Search = "code.EXE";
+        page.SelectedApplication = Assert.Single(page.Results);
+        page.AssignApplicationCommand.Execute(null);
+        page.BrowseApplicationCommand.Execute(null);
+        Assert.Equal(new[] { "Code.exe", "notes.exe" }, page.Rules.Select(rule => rule.ProcessName));
+        await page.ApplyChangesCommand.ExecuteAsync(null);
+        page.CreateProfileCommand.Execute(null);
+        page.BrowseApplicationCommand.Execute(null);
+        Assert.Empty(page.Rules);
+        Assert.Contains("already listed", page.RuleError);
+        page.Search = "nonexistent";
+        Assert.Empty(page.Results);
+        page.ClearSearchCommand.Execute(null);
+        Assert.Single(page.Results);
+    }
+
+    private sealed class Discovery : IApplicationDiscovery
+    {
+        private int attempts;
+        public Task<IReadOnlyList<DiscoveredApplication>> DiscoverAsync(CancellationToken token)
+        {
+            if (++attempts == 1)
+                throw new IOException("Unavailable");
+            return Task.FromResult<IReadOnlyList<DiscoveredApplication>>(
+                [new("Visual Studio Code", "Code.exe", "Code.exe", "Start Menu", null)]);
+        }
+
+        public DiscoveredApplication Browse() => new("Notes", "notes.exe", "notes.exe", "Browse", null);
+    }
+
+    [Fact]
+    public void CatalogCombinesBothStartMenusAndSkipsBrokenOrInaccessibleTargets()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var candidates = new List<ApplicationCandidate>();
+            foreach (var source in new[] { "user", "common" })
+            {
+                var folder = root.CreateSubdirectory(source);
+                var nested = folder.CreateSubdirectory("tools");
+                File.WriteAllText(Path.Combine(nested.FullName, "Editor.lnk"), "");
+                ApplicationCatalog.AddShortcuts(candidates, folder.FullName, source, CancellationToken.None);
+            }
+            candidates.Add(new(Path.Combine(root.FullName, "user", "CODE.EXE"), "registration"));
+            candidates.Add(new("missing", "broken"));
+            candidates.Add(new("protected", "denied"));
+            var results = ApplicationCatalog.Collect(candidates, item => item.Source switch
+            {
+                "broken" => null,
+                "denied" => throw new UnauthorizedAccessException(),
+                "registration" => item.Path,
+                _ => Path.Combine(root.FullName, item.Source, "Code.exe")
+            }, _ => null, CancellationToken.None);
+            Assert.Equal(2, results.Count);
+            Assert.Contains(results, app => app.Source == "user");
+            Assert.Contains(results, app => app.Source == "common");
+        }
+        finally { root.Delete(true); }
+    }
+
     private static async Task<string> AddProfile(ApplicationProfilesViewModel page, string name, string rule)
     {
         page.CreateProfileCommand.Execute(null);
@@ -416,6 +521,7 @@ public sealed class LiveConfigurationTests
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("padx-live-sync-");
         private readonly SlideActionRunner desktopRunner = new(_ => throw new InvalidOperationException(), _ => { });
         private readonly SlideActionRunner hardware;
+        public Channel<int> Levels { get; } = Channel.CreateUnbounded<int>();
         public Channel<string> Writes { get; } = Channel.CreateUnbounded<string>();
         public ConfigurationService Storage { get; }
         public IPadXConfigurationManager Manager { get; }
@@ -435,7 +541,7 @@ public sealed class LiveConfigurationTests
             var files = new FileConfigurationStorage(directory.FullName);
             Storage = new ConfigurationService(files);
             Manager = new PadXConfigurationManager(Storage, new PadXEngine(PadXConfiguration.CreateDefault(), desktopRunner));
-            hardware = new(action => new FakeLevel(() => Writes.Writer.TryWrite(action)), error => Writes.Writer.TryWrite(error.Message));
+            hardware = new(action => new FakeLevel(value => { Levels.Writer.TryWrite(value); Writes.Writer.TryWrite(action); }), error => Writes.Writer.TryWrite(error.Message));
             Process = new(() => "reader", _ =>
             {
                 Launches++;
@@ -534,10 +640,10 @@ public sealed class LiveConfigurationTests
         }
     }
 
-    private sealed class FakeLevel(Action write) : ILevelControl
+    private sealed class FakeLevel(Action<int> write) : ILevelControl
     {
         public int ReadLevel() => 50;
-        public LevelChange SetLevel(int percent) { write(); return new(50, percent); }
+        public LevelChange SetLevel(int percent) { write(percent); return new(50, percent); }
         public void Dispose() { }
     }
 
