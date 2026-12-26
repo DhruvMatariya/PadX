@@ -13,10 +13,10 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     private readonly IPadXConfigurationManager manager;
     private readonly IUiDispatcher dispatcher;
     private readonly IZoneEditorConfirmation confirmation;
-    private readonly ReaderControlsViewModel? reader;
+    private readonly ConfigurationApplication application;
+    public ReaderControlsViewModel? Reader { get; }
     private ObservableCollection<EditableZone> zones = [];
     private PadXConfiguration baseline;
-    private PadXConfiguration? pendingSave;
     private EditableZone? selectedZone;
     private (EditableZone Zone, Zone Start, ZoneEdges Edges)? interaction;
     private bool disposed;
@@ -28,12 +28,14 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     [ObservableProperty] private IReadOnlyList<ConfigurationError> errors = [];
 
     public ZoneEditorViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
-        IZoneEditorConfirmation confirmation, ReaderControlsViewModel? reader = null)
+        IZoneEditorConfirmation confirmation, ReaderControlsViewModel? reader = null,
+        ConfigurationApplication? application = null)
     {
         this.manager = manager;
         this.dispatcher = dispatcher;
         this.confirmation = confirmation;
-        this.reader = reader;
+        Reader = reader;
+        this.application = application ?? new(manager);
         Zones = new(zones);
         baseline = manager.GetCurrent();
         manager.ConfigurationChanged += OnConfigurationChanged;
@@ -47,8 +49,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         ? $"Default profile · {profile.DisplayName}" : "Default profile unavailable";
     public bool HasZones => zones.Count > 0;
     public bool CanEdit => Profile is not null && !saving;
-    public string ActiveStatus => pendingSave is null
-        ? "Active configuration loaded" : "Applied changes are ready to save";
+    public string ActiveStatus => saving ? "Saving and synchronizing…" : "Active configuration loaded";
     public string DraftStatus => HasConflict ? "Draft conflicts with newer configuration"
         : IsDirty ? "Unapplied draft changes" : "Draft matches active configuration";
     public bool SelectedZoneOverlaps => SelectedZone is { } selected &&
@@ -72,7 +73,6 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     private bool CanReset() => !saving && (IsDirty || HasConflict || interaction is not null);
     private bool CanRestoreZones() => CanAdd() && !HasConflict;
     private bool CanApply() => CanAdd() && IsDirty && !HasConflict && Errors.Count == 0;
-    private bool CanSave() => !saving && interaction is null && pendingSave is not null && !HasConflict;
 
     [RelayCommand(CanExecute = nameof(CanAdd))]
     private void AddZone()
@@ -173,65 +173,34 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         }
         ReplaceDraft(restored, SelectedZone?.Geometry.Id);
         Refresh();
-        Message = IsDirty ? "Factory layout restored in the draft. Review it, then Apply and Save."
+        Message = IsDirty ? "Factory layout restored in the draft. Review it, then Apply, Save & Sync."
             : "This draft already matches the factory layout.";
     }
 
     [RelayCommand(CanExecute = nameof(CanApply))]
-    private void ApplyChanges()
+    private async Task ApplyChangesAsync(CancellationToken cancellationToken)
     {
         Refresh();
         if (!CanApply() || DraftSnapshot() is not { } draft)
             return;
 
-        var result = manager.ApplyIfCurrent(draft, baseline);
-        if (result.Status == ConfigurationStatus.Success && result.Configuration is { } applied)
-        {
-            pendingSave = applied;
-            LoadSnapshot(applied);
-            Message = "Changes applied. Save to keep them after restart.";
-            return;
-        }
-        else
-        {
-            HasConflict = !ReferenceEquals(manager.GetCurrent(), baseline);
-            Message = ReportFailure(result);
-        }
-        Refresh();
-    }
-
-    [RelayCommand(CanExecute = nameof(CanSave))]
-    private async Task SaveChangesAsync(CancellationToken cancellationToken)
-    {
-        if (!CanSave() || pendingSave is not { } snapshot)
-            return;
-
         saving = true;
-        Message = "Saving the applied configuration…";
         Refresh();
         try
         {
-            var result = await Task.Run(() => manager.SaveIfCurrentAsync(snapshot, cancellationToken), cancellationToken);
+            var result = await application.ApplyAsync(draft, baseline, cancellationToken);
             if (disposed)
                 return;
-
-            if (result.Status == ConfigurationStatus.Success)
-            {
-                pendingSave = null;
-                reader?.MarkConfigurationSaved(snapshot);
-                Message = IsDirty ? "Applied configuration saved. Draft edits are still unapplied. Restart Reader from Dashboard."
-                    : "Configuration saved. Restart Reader from Dashboard to load it.";
-            }
-            else
-                Message = ReportFailure(result);
+            if (result.Desktop is { Status: ConfigurationStatus.Success, Configuration: { } applied })
+                LoadSnapshot(applied);
             ObserveCurrent(manager.GetCurrent());
+            Message = result.Message;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) { }
         catch (Exception error)
         {
-            Trace.TraceError(error.ToString());
             if (!disposed)
-                Message = $"Could not save configuration: {error.Message}";
+                Message = $"Could not apply zones: {error.Message}";
         }
         finally
         {
@@ -240,10 +209,6 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
                 Refresh();
         }
     }
-
-    private static string ReportFailure(ConfigurationResult result) =>
-        result.Diagnostics.FirstOrDefault() is { } diagnostic
-            ? $"{result.Status}: {diagnostic.Message}" : $"Configuration operation failed ({result.Status}).";
 
     public bool BeginPointerEdit(EditableZone zone, ZoneEdges edges)
     {
@@ -294,7 +259,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     private void OnConfigurationChanged(object? sender, PadXConfiguration ignored) =>
         dispatcher.Post(() =>
         {
-            if (!disposed)
+            if (!disposed && !saving)
                 ObserveCurrent(manager.GetCurrent());
         });
 
@@ -302,7 +267,6 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     {
         if (ReferenceEquals(current, baseline))
             return;
-        pendingSave = null;
         if (IsDirty || interaction is not null)
         {
             HasConflict = true;
@@ -320,8 +284,6 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     {
         var id = Profile?.Id == snapshot.DefaultProfile?.Id ? SelectedZone?.Geometry.Id : null;
         baseline = snapshot;
-        if (!ReferenceEquals(pendingSave, snapshot))
-            pendingSave = null;
         ReplaceDraft(Profile?.Zones ?? [], id);
         HasConflict = false;
         Refresh();
@@ -383,14 +345,13 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         ResetDraftCommand.NotifyCanExecuteChanged();
         RestoreDefaultZonesCommand.NotifyCanExecuteChanged();
         ApplyChangesCommand.NotifyCanExecuteChanged();
-        SaveChangesCommand.NotifyCanExecuteChanged();
     }
 
     public void Dispose()
     {
         disposed = true;
         manager.ConfigurationChanged -= OnConfigurationChanged;
-        SaveChangesCommand.Cancel();
+        ApplyChangesCommand.Cancel();
         foreach (var zone in zones)
             zone.DraftChanged -= DraftChanged;
     }

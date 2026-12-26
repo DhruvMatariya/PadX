@@ -14,7 +14,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private readonly IUiDispatcher dispatcher;
     private readonly IZoneEditorConfirmation confirmation;
     private PadXConfiguration baseline;
-    private PadXConfiguration? pendingSave;
+    private readonly ConfigurationApplication application;
     private bool loading, saving, disposed;
     private PadXConfiguration proposed;
     private bool conflicted;
@@ -37,12 +37,14 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private IReadOnlyList<string> errors = [];
 
     public SettingsViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
-        IZoneEditorConfirmation confirmation, ReaderControlsViewModel? reader = null)
+        IZoneEditorConfirmation confirmation, ReaderControlsViewModel? reader = null,
+        ConfigurationApplication? application = null)
     {
         this.manager = manager;
         this.dispatcher = dispatcher;
         this.confirmation = confirmation;
         Reader = reader;
+        this.application = application ?? new(manager);
         baseline = proposed = manager.GetCurrent();
         manager.ConfigurationChanged += OnConfigurationChanged;
         Load(manager.GetCurrent());
@@ -56,8 +58,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         [new(FeedbackTheme.Dark, "Dark"), new(FeedbackTheme.Light, "Light"), new(FeedbackTheme.System, "Follow Windows")];
     public bool CanEdit => !saving;
     public string Status => conflicted ? "Another editor applied changes. Reset Draft to reload them."
-        : saving ? "Saving applied settings…" : IsDirty ? "Unapplied settings"
-        : pendingSave is not null ? "Applied settings need saving" : "Draft matches applied settings";
+        : saving ? "Saving and synchronizing…" : IsDirty ? "Unapplied settings" : "Draft matches applied settings";
 
     public string BrightnessSource => DescribeSensitivity(Brightness);
     public string VolumeSource => DescribeSensitivity(Volume);
@@ -69,55 +70,30 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private bool CanApply() => IsDirty && !conflicted && !saving && Errors.Count == 0;
     private bool CanReset() => (IsDirty || conflicted) && !saving;
     private bool CanRestore() => !saving && !conflicted;
-    private bool CanSave() => pendingSave is not null && !conflicted && !saving;
-
     [RelayCommand(CanExecute = nameof(CanApply))]
-    private void ApplySettings()
+    private async Task ApplySettingsAsync(CancellationToken token)
     {
         if (!CanApply())
-            return;
-        var result = manager.ApplyIfCurrent(proposed, baseline);
-        if (result is { Status: ConfigurationStatus.Success, Configuration: { } applied })
-        {
-            pendingSave = applied;
-            Load(applied);
-            Message = "Applied. Save and restart Reader to use these settings for live gestures.";
-        }
-        else
-        {
-            conflicted = !ReferenceEquals(manager.GetCurrent(), baseline);
-            Message = DescribeFailure(result);
-            Refresh();
-        }
-    }
-
-    [RelayCommand(CanExecute = nameof(CanSave))]
-    private async Task SaveSettingsAsync(CancellationToken token)
-    {
-        if (!CanSave() || pendingSave is not { } applied)
             return;
         saving = true;
         NotifyState();
         try
         {
-            var result = await Task.Run(() => manager.SaveIfCurrentAsync(applied, token), token);
+            var result = await application.ApplyAsync(proposed, baseline, token);
             if (disposed)
                 return;
-            if (result.Status == ConfigurationStatus.Success)
-            {
-                pendingSave = null;
-                Reader?.MarkConfigurationSaved(applied);
-                Message = "Settings saved. Restart Reader for live changes. Launch preferences apply next time PadX opens.";
-            }
-            else
-                Message = DescribeFailure(result);
+            if (result.Desktop is { Status: ConfigurationStatus.Success, Configuration: { } applied })
+                Load(applied);
             Observe(manager.GetCurrent());
+            Message = result.Desktop.Status == ConfigurationStatus.Success
+                ? result.Message + " Desktop launch preferences take effect the next time PadX opens."
+                : result.Message;
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) { }
         catch (Exception error)
         {
             if (!disposed)
-                Message = $"Could not save settings: {error.Message}";
+                Message = $"Could not apply settings: {error.Message}";
         }
         finally
         {
@@ -151,15 +127,12 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
         SetFields(PadXConfiguration.CreateDefault().Global);
         Refresh();
-        Message = "Global defaults are in the draft. Apply and Save to keep them.";
+        Message = "Global defaults are in the draft. Use Apply, Save & Sync to keep them.";
     }
-
-    private static string DescribeFailure(ConfigurationResult result) =>
-        result.Diagnostics.FirstOrDefault()?.Message ?? result.Status.ToString();
 
     private void OnConfigurationChanged(object? sender, PadXConfiguration ignored) => dispatcher.Post(() =>
     {
-        if (!disposed)
+        if (!disposed && !saving)
             Observe(manager.GetCurrent());
     });
 
@@ -179,8 +152,6 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private void Load(PadXConfiguration current)
     {
         baseline = current;
-        if (!ReferenceEquals(pendingSave, current))
-            pendingSave = null;
         conflicted = false;
         SetFields(current.Global);
         Refresh();
@@ -249,7 +220,6 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(BrightnessSource));
         OnPropertyChanged(nameof(VolumeSource));
         ApplySettingsCommand.NotifyCanExecuteChanged();
-        SaveSettingsCommand.NotifyCanExecuteChanged();
         ResetDraftCommand.NotifyCanExecuteChanged();
         RestoreDefaultsCommand.NotifyCanExecuteChanged();
     }
@@ -293,7 +263,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         disposed = true;
-        SaveSettingsCommand.Cancel();
+        ApplySettingsCommand.Cancel();
         manager.ConfigurationChanged -= OnConfigurationChanged;
     }
 }

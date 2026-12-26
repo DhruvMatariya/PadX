@@ -21,6 +21,10 @@ public interface IPadXConfigurationManager
     /// <summary>Applies a draft only if the snapshot returned by GetCurrent is still active.</summary>
     ConfigurationResult ApplyIfCurrent(PadXConfiguration? configuration, PadXConfiguration expected);
 
+    /// <summary>Persists and applies a validated draft if the expected snapshot is still current.</summary>
+    Task<ConfigurationResult> ApplyAndSaveIfCurrentAsync(PadXConfiguration configuration,
+        PadXConfiguration expected, CancellationToken cancellationToken = default);
+
     /// <summary>Saves a snapshot of the current runtime configuration to the active store.</summary>
     Task<ConfigurationResult> SaveAsync(CancellationToken cancellationToken = default);
 

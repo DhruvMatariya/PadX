@@ -45,10 +45,13 @@
             <Button Margin="0,0,8,8" Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" />
             <Button Margin="0,0,8,8" Content="Restore Default Zones" Command="{Binding RestoreDefaultZonesCommand}"
                     Style="{StaticResource DestructiveButton}" />
-            <Button Margin="0,0,8,8" Content="Apply Changes" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" />
-            <Button Margin="0,0,8,8" Content="Save Changes" Command="{Binding SaveChangesCommand}" Style="{StaticResource DarkButton}" />
+            <Button Margin="0,0,8,8" Content="Apply, Save &amp; Sync" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" />
         </WrapPanel>
 
+        <WrapPanel Margin="0,0,0,8">
+            <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" Margin="0,0,8,4" />
+            <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}" Style="{StaticResource DarkButton}" />
+        </WrapPanel>
         <TextBlock Text="Reset Draft reloads the applied layout. Restore Default Zones prepares the built-in layout for review."
                    Style="{StaticResource BodySecondary}" Margin="0,0,0,12" />
         <Grid>

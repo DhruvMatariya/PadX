@@ -90,7 +90,7 @@ public sealed class ZoneEditorTests
         Assert.NotNull(first.GeometryError);
         Assert.True(editor.IsDirty);
         Assert.False(editor.ApplyChangesCommand.CanExecute(null));
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         Assert.Equal(original, fixture.Manager.GetCurrent().DefaultProfile.Zones[0].Geometry);
     }
 
@@ -270,7 +270,7 @@ public sealed class ZoneEditorTests
     }
 
     [Fact]
-    public async Task ApplyAndSavePersistOnlyAppliedZonesAndPreserveOtherProfilesAndBindings()
+    public async Task ApplyPersistsOnlyAppliedZonesAndPreservesOtherProfilesAndBindings()
     {
         var config = PadXConfiguration.CreateDefault();
         var app = new ProfileConfiguration("app", "Editor", []) { ApplicationRules = [new("editor.exe")] };
@@ -278,24 +278,20 @@ public sealed class ZoneEditorTests
         var editor = fixture.Editor;
         var initial = fixture.Manager.GetCurrent();
         editor.Zones[0].Name = "Applied";
-        Assert.False(editor.SaveChangesCommand.CanExecute(null));
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         fixture.Dispatcher.Drain();
         Assert.Equal("Applied", fixture.Manager.GetCurrent().DefaultProfile.Zones[0].DisplayName);
         Assert.Equal(initial.ApplicationProfiles[0].ApplicationRules[0],
             fixture.Manager.GetCurrent().ApplicationProfiles[0].ApplicationRules[0]);
         Assert.Equal(initial.DefaultProfile.Zones[0].Bindings[0],
             fixture.Manager.GetCurrent().DefaultProfile.Zones[0].Bindings[0]);
-        Assert.False(File.Exists(fixture.Storage.PrimaryPath));
+        Assert.True(File.Exists(fixture.Storage.PrimaryPath));
 
         editor.Zones[0].Name = "Unapplied";
-        Assert.True(editor.SaveChangesCommand.CanExecute(null));
-        await editor.SaveChangesCommand.ExecuteAsync(null);
         var saved = await fixture.Service.LoadAsync();
         Assert.Equal("Applied", saved.Configuration?.DefaultProfile.Zones[0].DisplayName);
         Assert.Equal("Unapplied", editor.Zones[0].Name);
         Assert.True(editor.IsDirty);
-        Assert.False(editor.SaveChangesCommand.CanExecute(null));
     }
 
     [Fact]
@@ -309,7 +305,7 @@ public sealed class ZoneEditorTests
         editor.Zones[0].Name = "Retained";
         fixture.Engine.Shutdown();
 
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
 
         Assert.Contains("shut down", editor.Message);
         Assert.True(editor.IsDirty);
@@ -327,7 +323,7 @@ public sealed class ZoneEditorTests
         var next = current with { DefaultProfile = current.DefaultProfile with { DisplayName = "Externally updated" } };
         Assert.Equal(ConfigurationStatus.Success, fixture.Manager.Apply(next).Status);
 
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         fixture.Dispatcher.Drain();
 
         Assert.True(editor.HasConflict);
@@ -358,17 +354,17 @@ public sealed class ZoneEditorTests
         await using var fixture = new Fixture();
         var editor = fixture.Editor;
         editor.Zones[0].Name = "Applied";
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         editor.Zones[0].Name = "Draft";
         const string unsupported = """{"schemaVersion":99}""";
         await File.WriteAllTextAsync(fixture.Storage.PrimaryPath, unsupported);
 
-        await editor.SaveChangesCommand.ExecuteAsync(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
 
         Assert.Contains("unsupported", editor.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("Applied", fixture.Manager.GetCurrent().DefaultProfile.Zones[0].DisplayName);
         Assert.Equal("Draft", editor.Zones[0].Name);
-        Assert.True(editor.SaveChangesCommand.CanExecute(null));
+        Assert.True(editor.ApplyChangesCommand.CanExecute(null));
         Assert.Equal(unsupported, await File.ReadAllTextAsync(fixture.Storage.PrimaryPath));
     }
 
@@ -395,8 +391,7 @@ public sealed class ZoneEditorTests
         editor.SelectedZone = editor.Zones[1];
         editor.DeleteZoneCommand.Execute(null);
         editor.AddZoneCommand.Execute(null);
-        editor.ApplyChangesCommand.Execute(null);
-        await editor.SaveChangesCommand.ExecuteAsync(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         var customized = fixture.Manager.GetCurrent();
 
         editor.RestoreDefaultZonesCommand.Execute(null);
@@ -410,8 +405,7 @@ public sealed class ZoneEditorTests
         Assert.All(editor.Zones, zone => Assert.True(zone.Enabled));
         Assert.Equal(leftVolume, Assert.Single(editor.Zones[0].Snapshot().Bindings));
         Assert.Equal("volume", Assert.Single(editor.Zones[1].Snapshot().Bindings).Action.Type);
-        editor.ApplyChangesCommand.Execute(null);
-        await editor.SaveChangesCommand.ExecuteAsync(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         Assert.Equal(ConfigurationStatus.Success, (await fixture.Manager.ReloadAsync()).Status);
         fixture.Dispatcher.Drain();
         var restored = fixture.Manager.GetCurrent();

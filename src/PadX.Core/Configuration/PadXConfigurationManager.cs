@@ -8,6 +8,8 @@ public sealed class PadXConfigurationManager : IPadXConfigurationManager
     private readonly ConfigurationService service;
     private readonly PadXEngine engine;
     private readonly SemaphoreSlim storeOperations = new(1, 1);
+    private readonly object applyGate = new();
+    private bool savingDraft;
 
     public PadXConfigurationManager(ConfigurationService service, PadXEngine engine)
     {
@@ -40,9 +42,53 @@ public sealed class PadXConfigurationManager : IPadXConfigurationManager
                     ? ConfigurationStatus.UnsupportedSchemaVersion : ConfigurationStatus.InvalidConfiguration,
                 null, errors.Select(error => new ConfigurationDiagnostic("", error.Path, error.Message)).ToArray());
 
-        var result = engine.ApplyManagedConfiguration(configuration!, expected);
+        ConfigurationResult result;
+        lock (applyGate)
+        {
+            if (savingDraft)
+                return new(ConfigurationStatus.Busy, null, [new("", "$", "A configuration draft is being saved.")]);
+            result = engine.ApplyManagedConfiguration(configuration!, expected);
+        }
         Publish(result);
         return result;
+    }
+
+    public async Task<ConfigurationResult> ApplyAndSaveIfCurrentAsync(PadXConfiguration configuration,
+        PadXConfiguration expected, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        await storeOperations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        ConfigurationResult applied;
+        try
+        {
+            lock (applyGate)
+            {
+                if (engine.IsShuttingDown)
+                    return new(ConfigurationStatus.Conflict, null, [new("", "$", "The gesture engine has shut down.")]);
+                if (!ReferenceEquals(expected, GetCurrent()))
+                    return new(ConfigurationStatus.Conflict, null,
+                        [new("", "$", "The active configuration changed. Review the latest settings before applying.")]);
+                savingDraft = true;
+            }
+
+            var saved = await service.SaveAsync(configuration, cancellationToken).ConfigureAwait(false);
+            if (saved is not { Status: ConfigurationStatus.Success, Configuration: { } persisted })
+                return saved;
+
+            // Once the atomic write commits, complete desktop activation even if cancellation was requested.
+            applied = engine.ApplyManagedConfiguration(persisted, expected);
+            if (applied.Status != ConfigurationStatus.Success)
+                return applied with { Diagnostics = [new("", "$", "Settings were saved but could not be activated on the desktop."),
+                    .. applied.Diagnostics] };
+        }
+        finally
+        {
+            lock (applyGate)
+                savingDraft = false;
+            storeOperations.Release();
+        }
+        Publish(applied);
+        return applied;
     }
 
     public Task<ConfigurationResult> SaveAsync(CancellationToken cancellationToken = default) =>

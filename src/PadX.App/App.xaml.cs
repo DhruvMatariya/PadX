@@ -90,7 +90,12 @@ public partial class App : Application
     {
         var provider = services;
         services = null;
-        try { engine?.Shutdown(); }
+        try
+        {
+            if (provider is not null)
+                await provider.GetRequiredService<ConfigurationApplication>().StopAsync().ConfigureAwait(false);
+            engine?.Shutdown();
+        }
         finally
         {
             if (provider is not null)

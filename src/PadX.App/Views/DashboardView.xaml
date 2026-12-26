@@ -51,8 +51,12 @@
                                    AutomationProperties.LiveSetting="Polite" />
                         <TextBlock Text="{Binding Status.Detail}" Style="{StaticResource BodySecondary}" />
                         <TextBlock Text="{Binding Status.PauseReason}" Style="{StaticResource BodySecondary}" />
-                        <TextBlock Text="Saved changes need a Reader restart." Foreground="{StaticResource WarningBrush}"
-                                   TextWrapping="Wrap" Visibility="{Binding NeedsRestart, Converter={StaticResource VisibleWhenTrue}}" />
+                        <TextBlock Text="{Binding SyncStatus}" Style="{StaticResource BodySecondary}" />
+                        <TextBlock Text="{Binding LastAcknowledgedRevision, StringFormat='Acknowledged revision {0}', TargetNullValue=''}"
+                                   Style="{StaticResource BodySecondary}" />
+                        <TextBlock Text="{Binding SyncMessage}" Style="{StaticResource BodySecondary}" />
+                        <Button Content="Retry Sync" Command="{Binding RetrySyncCommand}" Style="{StaticResource DarkButton}"
+                                HorizontalAlignment="Left" Margin="0,4,0,4" />
                         <TextBlock Text="{Binding Status.ExitCode, StringFormat='Exit code {0}', TargetNullValue=''}"
                                    Style="{StaticResource BodySecondary}" />
                         <WrapPanel Margin="0,6,0,0">

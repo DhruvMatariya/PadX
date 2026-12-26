@@ -50,25 +50,11 @@ try
         if (!Console.IsInputRedirected || !Console.IsOutputRedirected)
             throw new InvalidOperationException("Desktop control requires redirected input and output.");
         using var parent = new CancellationTokenSource();
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                while (Console.ReadLine() is not null) { }
-                parent.Cancel();
-            }
-            catch (ObjectDisposedException) { }
-            catch (IOException)
-            {
-                try { parent.Cancel(); }
-                catch (ObjectDisposedException) { }
-            }
-        });
         await LiveSlideControl.RunAsync([], entry =>
         {
             if (entry.Kind == "diagnostic")
                 Console.Error.WriteLine(entry.Message);
-        }, parent.Token, () => Console.WriteLine("PADX-READER/1 READY"));
+        }, parent.Token, () => Console.WriteLine("PADX-READER/1 READY"), Console.In);
         return 0;
     }
 

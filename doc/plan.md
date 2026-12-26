@@ -309,6 +309,14 @@ Global Settings uses the same snapshot-checked Apply and Save as the other edito
 
 Fullscreen sampling runs off the Raw Input loop. It checks visible bounds of the current foreground window against its monitor, excludes the desktop and maximized captioned windows, and samples same-window mode changes. Detection is geometric, so an application whose visible window covers its monitor may be treated as fullscreen. The engine latches suppression at contact boundaries. A slide already in progress can complete and releases its cursor lease normally. New contacts in fullscreen are ignored until lift, including when fullscreen ends while a suppressed contact is down.
 
+### Live Reader configuration synchronization
+
+The three desktop editors use one serialized apply service. The manager verifies the baseline, validates and atomically saves the draft using the existing backup policy, and then activates the saved snapshot on the desktop. Reader receives a versioned reload request with a correlation ID and the saved configuration fingerprint over the owned child's standard input. Reader validates the primary file independently, compares its fingerprint, installs the snapshot for new contacts, and replies on standard output. The request avoids both periodic file polling and shipping a separate copy that could diverge from the file. A live reload never recovers a different backup revision in place of the requested primary.
+
+Raw Input only sees the engine's existing snapshot publication. File I/O, validation and acknowledgement run independently of input. Contacts already down retain their prior assignment and practice setting. A timeout, negative acknowledgement, or lost Reader leaves the saved desktop configuration in place. Retry Sync resends the last saved revision. The desktop-owned Reader continues to use EOF for shutdown, and the session lease prevents concurrent control. A standalone Reader is outside the desktop's channel and loads saved state on its next launch.
+
+Gestures & Actions keeps Reset Draft for unapplied work. Reset Selected Gesture commits only that assignment: use the original shared factory action when the shared assignment still matches, or restore the factory action as an exact override when it has changed. Other drafts, bindings, and settings stay in their respective scopes.
+
 ## Initial frontend prompt for Codex
 
 > Read this guide. Create IEdgePadEngine, its data types and a FakeEngine that emits sample touches. Then build EdgePad.App in WPF with MVVM: the editor screen, settings screen and tray menu, using only the interface. Keep styles in one resource dictionary so they are easy to change.

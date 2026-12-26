@@ -21,6 +21,7 @@ public sealed class PadXEngine : IPadXEngine
     private bool fullscreenSuppressed;
     private bool paused;
     private bool practice;
+    private bool? practiceOverride;
     private bool shuttingDown;
 
     public PadXEngine(AppConfig config, SlideActionRunner actions)
@@ -47,6 +48,11 @@ public sealed class PadXEngine : IPadXEngine
 
     public event Action<ContactFrame>? FrameReceived;
     public event Action<GestureEvent>? GestureFired;
+
+    public bool IsPracticeMode
+    {
+        get { lock (gate) return practice; }
+    }
 
     public AppConfig GetConfig()
     {
@@ -84,6 +90,11 @@ public sealed class PadXEngine : IPadXEngine
                 throw new InvalidOperationException("Configuration management requires a version 2 engine.");
     }
 
+    internal bool IsShuttingDown
+    {
+        get { lock (gate) return shuttingDown; }
+    }
+
     internal ConfigurationResult ApplyManagedConfiguration(PadXConfiguration configuration, PadXConfiguration? expected)
     {
         var context = Version2Context.CreateValidated(configuration);
@@ -112,6 +123,7 @@ public sealed class PadXEngine : IPadXEngine
         {
             if (!fingersDown)
             {
+                practice = practiceOverride ?? requestedContext?.Configuration.Global.StartInPracticeMode ?? false;
                 var suppress = Volatile.Read(ref foregroundFullscreen) &&
                     (requestedContext?.Configuration.Global.PauseInFullscreen ?? config.PauseInFullscreen);
                 if (fullscreenSuppressed != suppress)
@@ -246,6 +258,7 @@ public sealed class PadXEngine : IPadXEngine
     {
         lock (gate)
         {
+            practiceOverride = on;
             if (practice == on)
                 return;
             practice = on;

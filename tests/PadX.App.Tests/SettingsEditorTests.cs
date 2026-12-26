@@ -28,13 +28,11 @@ public sealed class SettingsEditorTests
         editor.StartMinimized = true;
         Assert.True(editor.IsDirty);
         Assert.Same(original, fixture.Manager.GetCurrent());
-        Assert.False(editor.SaveSettingsCommand.CanExecute(null));
 
-        editor.ApplySettingsCommand.Execute(null);
+        await editor.ApplySettingsCommand.ExecuteAsync(null);
         Assert.False(editor.IsDirty);
-        Assert.Equal(ConfigurationStatus.NotFound, (await fixture.Service.LoadAsync()).Status);
-        editor.Volume = "50"; // Save must persist the applied 720, not this draft.
-        await editor.SaveSettingsCommand.ExecuteAsync(null);
+        Assert.Equal(ConfigurationStatus.Success, (await fixture.Service.LoadAsync()).Status);
+        editor.Volume = "50"; // Later draft changes must not enter the persisted revision.
         var startup = await RuntimeConfiguration.LoadAsync(fixture.Service);
         var actual = startup.Configuration;
         Assert.Equal(ConfigurationStatus.Success, startup.StoreResult.Status);
@@ -94,12 +92,12 @@ public sealed class SettingsEditorTests
         Assert.Empty(editor.Errors);
 
         editor.Volume = "640";
-        editor.ApplySettingsCommand.Execute(null);
+        await editor.ApplySettingsCommand.ExecuteAsync(null);
         editor.RestoreDefaultsCommand.Execute(null);
         Assert.True(editor.IsDirty);
         Assert.Empty(editor.Volume);
         Assert.Equal(640, fixture.Manager.GetCurrent().Global.Sensitivity.Volume);
-        Assert.Equal(ConfigurationStatus.NotFound, (await fixture.Service.LoadAsync()).Status);
+        Assert.Equal(640, (await fixture.Service.LoadAsync()).Configuration?.Global.Sensitivity.Volume);
     }
 
     [Fact]
@@ -110,7 +108,7 @@ public sealed class SettingsEditorTests
         editor.Volume = "650";
         var current = fixture.Manager.GetCurrent();
         fixture.Manager.Apply(current with { Global = current.Global with { StartMinimized = true } });
-        editor.ApplySettingsCommand.Execute(null);
+        await editor.ApplySettingsCommand.ExecuteAsync(null);
         fixture.Dispatcher.Drain();
         Assert.Equal("650", editor.Volume);
         Assert.False(editor.ApplySettingsCommand.CanExecute(null));

@@ -22,7 +22,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     private readonly IZoneEditorConfirmation confirmation;
     private readonly Dictionary<string, GestureBindingDraft[]> drafts = new(StringComparer.Ordinal);
     private PadXConfiguration baseline;
-    private PadXConfiguration? pendingSave;
+    private readonly ConfigurationApplication application;
     private bool saving;
     private bool disposed;
 
@@ -34,12 +34,14 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool hasConflict;
 
     public GesturesViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
-        IZoneEditorConfirmation confirmation, LevelActionRegistry registry, ReaderControlsViewModel? reader = null)
+        IZoneEditorConfirmation confirmation, LevelActionRegistry registry, ReaderControlsViewModel? reader = null,
+        ConfigurationApplication? application = null)
     {
         this.manager = manager;
         this.dispatcher = dispatcher;
         this.confirmation = confirmation;
         Reader = reader;
+        this.application = application ?? new(manager);
         Actions = [new(null, "No override · use shared if available", "A matching shared slide action may run.",
             ""), ActionChoice.Unassigned, .. registry.Registrations.Select(ActionChoice.From)];
         baseline = manager.GetCurrent();
@@ -58,10 +60,9 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             : "Slides run up and down in this zone.";
     public bool CanEdit => !saving;
     public string DraftStatus => HasConflict ? "Active configuration changed. Reset to load it."
-        : IsDirty ? "Unapplied draft changes" : pendingSave is not null ? "Applied changes ready to save" : "Draft matches active configuration";
+        : saving ? "Saving and synchronizing…" : IsDirty ? "Unapplied draft changes" : "Draft matches active configuration";
 
     private bool CanApply() => IsDirty && !HasConflict && !saving && Errors.Count == 0;
-    private bool CanSave() => pendingSave is not null && !HasConflict && !saving;
     private bool CanReset() => (IsDirty || HasConflict) && !saving;
     private bool CanRestoreAssignments() => !saving && !HasConflict && Preview.SelectedZone is not null;
 
@@ -88,57 +89,99 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         ReplaceRows(profile, zone with { Bindings = factory?.Bindings ?? [] });
         SetRows();
         Refresh();
-        Message = "Default assignments prepared in the draft. Apply and Save to keep them.";
+        Message = "Default assignments prepared in the draft. Use Apply, Save & Sync to keep them.";
     }
 
     [RelayCommand(CanExecute = nameof(CanApply))]
-    private void ApplyChanges()
+    private Task ApplyChangesAsync(CancellationToken cancellationToken)
     {
         var proposed = Refresh();
-        if (!CanApply())
-            return;
-        var result = manager.ApplyIfCurrent(proposed, baseline);
-        if (result.Status == ConfigurationStatus.Success && result.Configuration is { } applied)
-        {
-            pendingSave = applied;
-            Reload(applied);
-            Message = "Applied to the desktop engine. Save and restart Reader for live gesture changes.";
-        }
-        else
-        {
-            HasConflict = !ReferenceEquals(manager.GetCurrent(), baseline);
-            Message = Describe(result);
-            Refresh();
-        }
+        return CanApply() ? CommitAsync(proposed, Reload, null, cancellationToken) : Task.CompletedTask;
     }
 
-    [RelayCommand(CanExecute = nameof(CanSave))]
-    private async Task SaveChangesAsync(CancellationToken cancellationToken)
+    private bool CanResetBinding() => CanRestoreAssignments() && SelectedBinding is { IsCompatible: true };
+
+    partial void OnSelectedBindingChanged(GestureBindingDraft? value) => ResetBindingCommand.NotifyCanExecuteChanged();
+
+    [RelayCommand(CanExecute = nameof(CanResetBinding))]
+    private Task ResetBindingAsync(CancellationToken cancellationToken)
     {
-        if (!CanSave() || pendingSave is not { } expected)
-            return;
+        if (!CanResetBinding() || Preview.SelectedZone is not { } selected || SelectedBinding is not { IsCompatible: true } row)
+            return Task.CompletedTask;
+
+        var expected = baseline;
+        var profile = expected.DefaultProfile;
+        var zone = profile.Zones.Single(item => item.Geometry.Id == selected.Geometry.Id);
+        var shipped = PadXConfiguration.CreateDefault().DefaultProfile.Zones.FirstOrDefault(item =>
+            string.Equals(item.Geometry.Id, zone.Geometry.Id, StringComparison.OrdinalIgnoreCase));
+        var factory = shipped?.FindBinding(row.Gesture, row.Direction);
+        var shared = zone.FindBinding(row.Gesture, GestureDirection.None);
+        var replacement = factory is not null && (row.Direction == GestureDirection.None || shared != factory ||
+            factory.Direction != GestureDirection.None) ? factory with { Direction = row.Direction } : null;
+
+        // An unassigned factory direction must remain unassigned even when this zone has a custom shared action.
+        if (factory is null && row.Direction != GestureDirection.None && shared is { Enabled: true, IsSuppressed: false })
+            replacement = new(row.Gesture, new(GestureBinding.NoAction)) { Direction = row.Direction, Enabled = false };
+
+        if (!confirmation.Confirm("Reset selected gesture",
+                $"Restore the factory assignment for {selected.Name} · {row.Label}? This saves just this assignment. Other draft edits stay unapplied."))
+            return Task.CompletedTask;
+        if (!ReferenceEquals(manager.GetCurrent(), expected) || !ReferenceEquals(baseline, expected))
+        {
+            Observe(manager.GetCurrent());
+            Message = "Configuration changed during confirmation. Review the latest assignments before resetting.";
+            return Task.CompletedTask;
+        }
+
+        var bindings = zone.Bindings.Where(item => (item.Gesture, item.Direction) != (row.Gesture, row.Direction));
+        if (replacement is not null)
+            bindings = bindings.Append(replacement);
+        var updated = zone with { Bindings = bindings.ToArray() };
+        var proposed = expected with { DefaultProfile = profile with
+        {
+            Zones = profile.Zones.Select(item => item.Geometry.Id == zone.Geometry.Id ? updated : item).ToArray()
+        } };
+        return CommitAsync(proposed, applied =>
+        {
+            baseline = applied;
+            var activeZone = applied.DefaultProfile.Zones.Single(item => item.Geometry.Id == zone.Geometry.Id);
+            var rows = drafts[zone.Geometry.Id].ToArray();
+            var index = Array.FindIndex(rows, item => (item.Gesture, item.Direction) == (row.Gesture, row.Direction));
+            rows[index].PropertyChanged -= OnBindingChanged;
+            var restored = new GestureBindingDraft(applied.Global, applied.DefaultProfile, activeZone,
+                row.Gesture, row.Direction, Actions);
+            restored.PropertyChanged += OnBindingChanged;
+            rows[index] = restored;
+            drafts[zone.Geometry.Id] = rows;
+            Preview.ShowProfile(applied.DefaultProfile);
+            SetRows();
+            if (Preview.SelectedZone?.Geometry.Id == zone.Geometry.Id)
+                SelectedBinding = restored;
+            Refresh();
+        }, "Factory assignment restored. ", cancellationToken);
+    }
+
+    private async Task CommitAsync(PadXConfiguration proposed, Action<PadXConfiguration> accept,
+        string? successPrefix, CancellationToken cancellationToken)
+    {
         saving = true;
         ReflectState();
         try
         {
-            var result = await Task.Run(() => manager.SaveIfCurrentAsync(expected, cancellationToken), cancellationToken);
+            var result = await application.ApplyAsync(proposed, baseline, cancellationToken);
             if (disposed)
                 return;
-            if (result.Status == ConfigurationStatus.Success)
-            {
-                pendingSave = null;
-                Reader?.MarkConfigurationSaved(expected);
-            }
-            Message = result.Status == ConfigurationStatus.Success
-                ? "Applied configuration saved. Restart Reader to load it. Unapplied edits stay in the draft."
-                : Describe(result);
+            if (result.Desktop is { Status: ConfigurationStatus.Success, Configuration: { } applied })
+                accept(applied);
             Observe(manager.GetCurrent());
+            Message = result.Desktop.Status == ConfigurationStatus.Success
+                ? successPrefix + result.Message : result.Message;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) { }
         catch (Exception error)
         {
             if (!disposed)
-                Message = $"Could not save configuration: {error.Message}";
+                Message = $"Could not apply configuration: {error.Message}";
         }
         finally
         {
@@ -157,12 +200,9 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         Message = "Draft reloaded from the active configuration.";
     }
 
-    private static string Describe(ConfigurationResult result) =>
-        result.Diagnostics.FirstOrDefault()?.Message ?? result.Status.ToString();
-
     private void OnConfigurationChanged(object? sender, PadXConfiguration ignored) => dispatcher.Post(() =>
     {
-        if (!disposed)
+        if (!disposed && !saving)
             Observe(manager.GetCurrent());
     });
 
@@ -185,8 +225,6 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             : (GestureKind.Slide, GestureDirection.None);
         DetachDrafts();
         baseline = snapshot;
-        if (!ReferenceEquals(pendingSave, snapshot))
-            pendingSave = null;
         var profile = snapshot.DefaultProfile;
         if (profile is { Enabled: true })
         {
@@ -301,7 +339,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(DraftStatus));
         OnPropertyChanged(nameof(CanEdit));
         ApplyChangesCommand.NotifyCanExecuteChanged();
-        SaveChangesCommand.NotifyCanExecuteChanged();
+        ResetBindingCommand.NotifyCanExecuteChanged();
         ResetDraftCommand.NotifyCanExecuteChanged();
         RestoreDefaultAssignmentsCommand.NotifyCanExecuteChanged();
     }
@@ -316,7 +354,8 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         disposed = true;
-        SaveChangesCommand.Cancel();
+        ApplyChangesCommand.Cancel();
+        ResetBindingCommand.Cancel();
         Preview.PropertyChanged -= OnPreviewChanged;
         manager.ConfigurationChanged -= OnConfigurationChanged;
         DetachDrafts();

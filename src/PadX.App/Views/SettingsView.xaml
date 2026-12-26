@@ -15,11 +15,10 @@
             <StackPanel>
                 <TextBlock Text="{Binding Status}" Style="{StaticResource SectionTitle}" />
                 <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" AutomationProperties.LiveSetting="Polite" />
-                <TextBlock Text="Apply updates the desktop. Save keeps the applied settings. Restart Reader to use them for live gestures."
+                <TextBlock Text="Apply saves settings and synchronizes the running Reader. New contacts use the updated configuration."
                            Style="{StaticResource BodySecondary}" Margin="0,5,0,10" />
                 <WrapPanel>
-                    <Button Content="Apply Settings" Command="{Binding ApplySettingsCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
-                    <Button Content="Save Settings" Command="{Binding SaveSettingsCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                    <Button Content="Apply, Save &amp; Sync" Command="{Binding ApplySettingsCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
                     <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
                     <Button Content="Restore Global Defaults" Command="{Binding RestoreDefaultsCommand}" Style="{StaticResource DestructiveButton}" Margin="0,0,8,6" />
                 </WrapPanel>
@@ -129,8 +128,12 @@
                         <TextBlock Text="{Binding Status.Label}" Style="{StaticResource SectionTitle}" />
                         <TextBlock Text="{Binding Status.Detail}" Style="{StaticResource BodySecondary}" />
                         <TextBlock Text="{Binding Status.PauseReason}" Style="{StaticResource BodySecondary}" />
-                        <TextBlock Text="Saved changes need a Reader restart." Foreground="{StaticResource WarningBrush}"
-                                   TextWrapping="Wrap" Visibility="{Binding NeedsRestart, Converter={StaticResource VisibleWhenTrue}}" />
+                        <TextBlock Text="{Binding SyncStatus}" Style="{StaticResource BodySecondary}" />
+                        <TextBlock Text="{Binding LastAcknowledgedRevision, StringFormat='Acknowledged revision {0}', TargetNullValue=''}"
+                                   Style="{StaticResource BodySecondary}" />
+                        <TextBlock Text="{Binding SyncMessage}" Style="{StaticResource BodySecondary}" />
+                        <Button Content="Retry Sync" Command="{Binding RetrySyncCommand}" Style="{StaticResource DarkButton}"
+                                HorizontalAlignment="Left" Margin="0,4,0,4" />
                         <WrapPanel Margin="0,7,0,0">
                             <Button Content="Start Reader" Command="{Binding StartCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
                             <Button Content="Stop Reader" Command="{Binding StopCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />

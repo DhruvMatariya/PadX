@@ -43,7 +43,7 @@ public sealed class GesturesEditorTests
         up.FeedbackPosition = FeedbackPosition.TopCenter;
         Assert.True(editor.IsDirty);
         Assert.Single(fixture.Manager.GetCurrent().DefaultProfile.Zones[0].Bindings);
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         var bindings = fixture.Manager.GetCurrent().DefaultProfile.Zones[0].Bindings;
         Assert.Equal("brightness", bindings[0].Action.Type);
         Assert.Equal("volume", bindings[1].Action.Type);
@@ -55,7 +55,7 @@ public sealed class GesturesEditorTests
         Assert.Equal(FeedbackPosition.TopCenter, bindings[1].Feedback?.Position);
 
         Row(editor, GestureDirection.Up).Action = editor.Actions[0];
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         Assert.Single(fixture.Manager.GetCurrent().DefaultProfile.Zones[0].Bindings);
     }
 
@@ -72,7 +72,7 @@ public sealed class GesturesEditorTests
         Assert.EndsWith("zone", row.EffectiveSensitivity);
         row.Sensitivity = 725.ToString(CultureInfo.CurrentCulture);
         Assert.EndsWith("binding", row.EffectiveSensitivity);
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
 
         var applied = fixture.Manager.GetCurrent().DefaultProfile.Zones[0];
         Assert.Equal(610, applied.Sensitivity?.Brightness);
@@ -94,7 +94,7 @@ public sealed class GesturesEditorTests
         Assert.NotEmpty(editor.Errors);
         Assert.True(editor.IsDirty);
         Assert.False(editor.ApplyChangesCommand.CanExecute(null));
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         Assert.Null(fixture.Manager.GetCurrent().DefaultProfile.Zones[0].Bindings[0].Action.Sensitivity);
     }
 
@@ -104,14 +104,12 @@ public sealed class GesturesEditorTests
         await using var fixture = new Fixture();
         var editor = fixture.Editor;
         Row(editor, GestureDirection.None).Minimum = "12";
-        Assert.False(editor.SaveChangesCommand.CanExecute(null));
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         Row(editor, GestureDirection.None).Minimum = "22";
-        await editor.SaveChangesCommand.ExecuteAsync(null);
         Assert.Equal(12, (await fixture.Service.LoadAsync()).Configuration!.DefaultProfile.Zones[0].Bindings[0].Action.Minimum);
 
         fixture.Manager.RestoreDefaults();
-        editor.ApplyChangesCommand.Execute(null); // Before the Dispatcher delivers the external notification.
+        await editor.ApplyChangesCommand.ExecuteAsync(null); // Before the Dispatcher delivers the external notification.
         Assert.True(editor.HasConflict);
         Assert.Equal("22", Row(editor, GestureDirection.None).Minimum);
         editor.ResetDraftCommand.Execute(null);
@@ -154,7 +152,7 @@ public sealed class GesturesEditorTests
         await using var fixture = new Fixture();
         var editor = fixture.Editor;
         Row(editor, GestureDirection.None).Action = editor.Actions.Single(choice => choice.Id == "volume");
-        editor.ApplyChangesCommand.Execute(null);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
         editor.Preview.SelectedZone = editor.Preview.Zones[1];
         Row(editor, GestureDirection.None).Minimum = "12";
         editor.Preview.SelectedZone = editor.Preview.Zones[0];
@@ -192,8 +190,7 @@ public sealed class GesturesEditorTests
         Assert.Same(row, Row(editor, direction));
         if (choice != "inherit")
         {
-            editor.ApplyChangesCommand.Execute(null);
-            await editor.SaveChangesCommand.ExecuteAsync(null);
+            await editor.ApplyChangesCommand.ExecuteAsync(null);
         }
 
         var readerStartup = await RuntimeConfiguration.LoadAsync(fixture.Service);

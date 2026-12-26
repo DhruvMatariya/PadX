@@ -1,8 +1,9 @@
 using System.Diagnostics;
+using PadX.Core.Configuration;
 
 namespace PadX.App.Services;
 
-internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo
+internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IReaderConfigurationChannel
 {
     private readonly Process process;
     private readonly ReaderDiagnosticBuffer diagnostics;
@@ -10,6 +11,8 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo
     private string? lastError;
     private string? loadedRevision;
     private string? pauseReason;
+    private PendingReload? pending;
+    private sealed record PendingReload(Guid Id, string Revision, TaskCompletionSource<string> Reply);
     public Task Ready => ready.Task;
     public Task<int> Exit { get; }
     public string? LastError => Volatile.Read(ref lastError);
@@ -43,7 +46,16 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo
                 ready.TrySetResult();
             const string config = "PADX-READER/1 CONFIG ";
             const string pause = "PADX-READER/1 PAUSE ";
-            if (line.StartsWith(config, StringComparison.Ordinal))
+            if (ReaderConfigurationProtocol.TryReadReply(line, out var id, out var revision, out var code))
+            {
+                if (Volatile.Read(ref pending) is { } request && request.Id == id && request.Revision == revision)
+                {
+                    if (code == "OK")
+                        Volatile.Write(ref loadedRevision, revision);
+                    request.Reply.TrySetResult(code);
+                }
+            }
+            else if (line.StartsWith(config, StringComparison.Ordinal))
             {
                 Volatile.Write(ref loadedRevision, line[config.Length..]);
                 RuntimeChanged?.Invoke();
@@ -71,6 +83,25 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo
         await process.WaitForExitAsync().ConfigureAwait(false);
         await Task.WhenAll(output, errors).ConfigureAwait(false);
         return process.ExitCode;
+    }
+
+    public async Task<string> ReloadAsync(string revision, CancellationToken cancellationToken)
+    {
+        var request = new PendingReload(Guid.NewGuid(), revision,
+            new(TaskCreationOptions.RunContinuationsAsynchronously));
+        if (Interlocked.CompareExchange(ref pending, request, null) is not null)
+            throw new InvalidOperationException("Reader already has a pending configuration request.");
+        try
+        {
+            await process.StandardInput.WriteLineAsync(ReaderConfigurationProtocol.Reload(request.Id, revision).AsMemory(),
+                cancellationToken).ConfigureAwait(false);
+            await process.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
+            var completed = await Task.WhenAny(request.Reply.Task, Exit).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (completed == Exit)
+                throw new IOException("Reader exited before acknowledging the configuration.");
+            return await request.Reply.Task.ConfigureAwait(false);
+        }
+        finally { Interlocked.CompareExchange(ref pending, null, request); }
     }
 
     private static async Task DrainAsync(StreamReader stream, Action<string> accept)

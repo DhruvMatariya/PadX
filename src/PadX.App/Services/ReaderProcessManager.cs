@@ -1,6 +1,8 @@
 namespace PadX.App.Services;
 
 internal enum ReaderState { Stopped, Starting, Running, Restarting, Failed, ShuttingDown }
+internal enum ReaderSyncState { Acknowledged, Offline, Failed }
+internal sealed record ReaderSyncResult(ReaderSyncState State, string Detail);
 
 internal sealed record ReaderStatus(ReaderState State, string Detail, int? ExitCode = null)
 {
@@ -23,6 +25,13 @@ internal interface IReaderProcessManager
     Task StartAsync(CancellationToken cancellationToken = default);
     Task StopAsync();
     Task RestartAsync(CancellationToken cancellationToken = default);
+    Task<ReaderSyncResult> SynchronizeAsync(string revision, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ReaderSyncResult(ReaderSyncState.Offline, "Reader will load saved settings at startup."));
+}
+
+internal interface IReaderConfigurationChannel
+{
+    Task<string> ReloadAsync(string revision, CancellationToken cancellationToken);
 }
 
 internal interface IReaderChild : IDisposable
@@ -68,6 +77,45 @@ internal sealed class ReaderProcessManager(
             await StopOwnedAsync().ConfigureAwait(false);
         await StartCoreAsync(ReaderState.Restarting, cancellationToken).ConfigureAwait(false);
     });
+
+    public async Task<ReaderSyncResult> SynchronizeAsync(string revision, CancellationToken cancellationToken = default)
+    {
+        await operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (disposed || owned is not { } child || child.Exit.IsCompleted || Status.State != ReaderState.Running)
+                return new(ReaderSyncState.Offline, "The desktop-owned Reader will load saved settings at startup.");
+            if (Status.LoadedRevision == revision)
+                return new(ReaderSyncState.Acknowledged, "Reader acknowledged the saved revision.");
+            if (child is not IReaderConfigurationChannel channel)
+                return new(ReaderSyncState.Failed, "This Reader does not support live configuration sync.");
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                var code = await channel.ReloadAsync(revision, timeout.Token).ConfigureAwait(false);
+                if (child.Exit.IsCompleted)
+                    return new(ReaderSyncState.Failed, "Reader exited during synchronization.");
+                if (code == "OK" && (child as IReaderRuntimeInfo)?.LoadedRevision == revision)
+                {
+                    Publish(RunningStatus(child));
+                    return new(ReaderSyncState.Acknowledged, "Reader acknowledged the saved revision.");
+                }
+                return new(ReaderSyncState.Failed, code == "MISMATCH"
+                    ? "The file on disk no longer matches the requested revision." : "Reader rejected the saved configuration.");
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                return new(ReaderSyncState.Failed, "Reader acknowledgement timed out or synchronization was cancelled.");
+            }
+            catch (Exception error)
+            {
+                return new(ReaderSyncState.Failed, $"Reader synchronization failed: {error.Message}");
+            }
+        }
+        finally { operations.Release(); }
+    }
 
     public static string? Locate(string appDirectory, Func<string, bool> exists)
     {

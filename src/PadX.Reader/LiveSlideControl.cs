@@ -11,7 +11,7 @@ using PadX.Reader.Overlay;
 internal static class LiveSlideControl
 {
     public static async Task RunAsync(string[] args, Action<CaptureEvent> print,
-        CancellationToken parentStopping = default, Action? onRegistered = null)
+        CancellationToken parentStopping = default, Action? onRegistered = null, TextReader? commands = null)
     {
         var (path, paused, practice) = ParseArguments(args);
         if (parentStopping.IsCancellationRequested)
@@ -25,12 +25,12 @@ internal static class LiveSlideControl
         await using var overlay = new LevelOverlayHost(Console.Error.WriteLine);
         await using var runner = new SlideActionRunner(WindowsLevelControls.CreateRegistry(Console.WriteLine),
             error => Console.Error.WriteLine(error.Message), Console.Error.WriteLine, cursorLock, overlay.Publish);
-        await using var foreground = version2?.ApplicationProfiles.Any(profile => profile.Enabled) == true
+        await using var foreground = managed || version2?.ApplicationProfiles.Any(profile => profile.Enabled) == true
             ? new WindowsForegroundApplication(Console.Error.WriteLine) : null;
         var engine = version1 is not null ? new PadXEngine(version1, runner) : new PadXEngine(version2!, runner, foreground);
-        practice |= version2?.Global.StartInPracticeMode ?? false;
         engine.SetPaused(paused);
-        engine.SetPracticeMode(practice);
+        if (practice)
+            engine.SetPracticeMode(true);
         if (managed && version2 is not null)
             Console.WriteLine($"PADX-READER/1 CONFIG {ConfigurationRevision.Compute(version2)}");
 
@@ -45,7 +45,7 @@ internal static class LiveSlideControl
             if (lastSlide != key)
             {
                 lastSlide = key;
-                var mode = practice ? "Practice" : "Control";
+                var mode = engine.IsPracticeMode ? "Practice" : "Control";
                 var profile = gesture.ResolvedBinding?.ProfileId is { } profileId
                     ? $" [{profileId}]" : "";
                 Console.WriteLine($"{mode}{profile}: {gesture.ZoneId} {gesture.Direction} → {action.Type} " +
@@ -95,10 +95,34 @@ internal static class LiveSlideControl
         });
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(parentStopping);
-        var watchFullscreen = (version2?.Global.PauseInFullscreen ?? version1?.PauseInFullscreen) == true && !paused;
-        var fullscreen = watchFullscreen ? WatchFullscreenAsync(engine, managed, practice, cancellation.Token) : Task.CompletedTask;
-        if (managed && (paused || practice && !watchFullscreen))
-            Console.WriteLine($"PADX-READER/1 PAUSE {(paused ? "MANUAL" : "PRACTICE")}");
+        var watchFullscreen = !paused && (managed || (version2?.Global.PauseInFullscreen ?? version1?.PauseInFullscreen) == true);
+        var fullscreenActive = false;
+        var global = version2?.Global;
+        var pauseGate = new object();
+        void PublishPause()
+        {
+            if (managed)
+                Console.WriteLine($"PADX-READER/1 PAUSE {(paused ? "MANUAL" :
+                    fullscreenActive && global?.PauseInFullscreen == true ? "FULLSCREEN" :
+                    practice || global?.StartInPracticeMode == true ? "PRACTICE" : "NONE")}");
+        }
+        var fullscreen = watchFullscreen ? WatchFullscreenAsync(engine, managed, active =>
+        {
+            lock (pauseGate)
+            {
+                fullscreenActive = active;
+                PublishPause();
+            }
+        }, cancellation.Token) : Task.CompletedTask;
+        if (commands is not null)
+            _ = Task.Run(() => ReadCommandsAsync(commands, engine, cancellation, snapshot =>
+            {
+                lock (pauseGate)
+                {
+                    global = snapshot.Global;
+                    PublishPause();
+                }
+            }));
         ConsoleCancelEventHandler stop = (_, e) =>
         {
             e.Cancel = true;
@@ -110,7 +134,7 @@ internal static class LiveSlideControl
             Console.CancelKeyPress += stop;
         try
         {
-            var mode = paused ? "Paused" : practice ? "Practice" : "Live";
+            var mode = paused ? "Paused" : engine.IsPracticeMode ? "Practice" : "Live";
             Console.WriteLine(watchesConsole ? $"{mode} slide control. Press Ctrl+C to stop." : $"{mode} slide control.");
             if (!cancellation.IsCancellationRequested)
                 reader.Run(cancellation.Token, onRegistered);
@@ -127,7 +151,39 @@ internal static class LiveSlideControl
         }
     }
 
-    private static async Task WatchFullscreenAsync(PadXEngine engine, bool managed, bool practice, CancellationToken token)
+    private static async Task ReadCommandsAsync(TextReader commands, PadXEngine engine,
+        CancellationTokenSource lifetime, Action<PadXConfiguration> activated)
+    {
+        try
+        {
+            var token = lifetime.Token;
+            var store = FileConfigurationStorage.ForCurrentUser();
+            var service = new ConfigurationService(store);
+            while (!token.IsCancellationRequested && await commands.ReadLineAsync(token).ConfigureAwait(false) is { } line)
+            {
+                if (!ReaderConfigurationProtocol.TryReadReload(line, out var id, out var revision))
+                {
+                    Console.Error.WriteLine("Reader ignored a malformed configuration request.");
+                    continue;
+                }
+                var result = await ReaderConfigurationReload.ActivateAsync(service, store.PrimaryPath, revision, engine, token)
+                    .ConfigureAwait(false);
+                if (result.Snapshot is { } snapshot)
+                    activated(snapshot);
+                Console.WriteLine(ReaderConfigurationProtocol.Reply(id, revision, result.Code));
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception error) { Console.Error.WriteLine($"Reader configuration channel closed: {error.Message}"); }
+        finally
+        {
+            try { lifetime.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private static async Task WatchFullscreenAsync(PadXEngine engine, bool managed, Action<bool> changed, CancellationToken token)
     {
         try
         {
@@ -135,7 +191,7 @@ internal static class LiveSlideControl
             {
                 engine.SetForegroundFullscreen(active);
                 if (managed)
-                    Console.WriteLine($"PADX-READER/1 PAUSE {(active ? "FULLSCREEN" : practice ? "PRACTICE" : "NONE")}");
+                    changed(active);
                 else if (active)
                     Console.WriteLine("Fullscreen detected. New gestures pause until fullscreen ends.");
             }, token).ConfigureAwait(false);

@@ -32,6 +32,7 @@ internal static class DesktopServices
             path => new ReaderChildProcess(path, provider.GetRequiredService<ReaderDiagnosticBuffer>()),
             TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5)));
         services.AddSingleton<ReaderControlsViewModel>();
+        services.AddSingleton<ConfigurationApplication>();
         services.AddSingleton<IZoneEditorConfirmation, WpfZoneEditorConfirmation>();
         services.AddSingleton<ZoneEditorViewModel>();
         services.AddSingleton<GesturesViewModel>();

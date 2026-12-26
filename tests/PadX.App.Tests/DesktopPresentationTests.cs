@@ -320,6 +320,8 @@ public sealed class DesktopPresentationTests
         public ConfigurationResult RestoreDefaults() => throw new NotSupportedException();
         public ConfigurationResult ApplyIfCurrent(PadXConfiguration? configuration, PadXConfiguration expected) =>
             throw new NotSupportedException();
+        public Task<ConfigurationResult> ApplyAndSaveIfCurrentAsync(PadXConfiguration configuration,
+            PadXConfiguration expected, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ConfigurationResult> SaveIfCurrentAsync(PadXConfiguration expected,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ConfigurationResult> SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
