@@ -311,11 +311,21 @@ Fullscreen sampling runs off the Raw Input loop. It checks visible bounds of the
 
 ### Live Reader configuration synchronization
 
-The three desktop editors use one serialized apply service. The manager verifies the baseline, validates and atomically saves the draft using the existing backup policy, and then activates the saved snapshot on the desktop. Reader receives a versioned reload request with a correlation ID and the saved configuration fingerprint over the owned child's standard input. Reader validates the primary file independently, compares its fingerprint, installs the snapshot for new contacts, and replies on standard output. The request avoids both periodic file polling and shipping a separate copy that could diverge from the file. A live reload never recovers a different backup revision in place of the requested primary.
+All desktop configuration editors use one serialized apply service. The manager verifies the baseline, validates and atomically saves the draft using the existing backup policy, and then activates the saved snapshot on the desktop. Reader receives a versioned reload request with a correlation ID and the saved configuration fingerprint over the owned child's standard input. Reader validates the primary file independently, compares its fingerprint, installs the snapshot for new contacts, and replies on standard output. The request avoids both periodic file polling and shipping a separate copy that could diverge from the file. A live reload never recovers a different backup revision in place of the requested primary.
 
 Raw Input only sees the engine's existing snapshot publication. File I/O, validation and acknowledgement run independently of input. Contacts already down retain their prior assignment and practice setting. A timeout, negative acknowledgement, or lost Reader leaves the saved desktop configuration in place. Retry Sync resends the last saved revision. The desktop-owned Reader continues to use EOF for shutdown, and the session lease prevents concurrent control. A standalone Reader is outside the desktop's channel and loads saved state on its next launch.
 
 Gestures & Actions keeps Reset Draft for unapplied work. Reset Selected Gesture commits only that assignment: use the original shared factory action when the shared assignment still matches, or restore the factory action as an exact override when it has changed. Other drafts, bindings, and settings stay in their respective scopes.
+
+### Milestone 6F — Application Profile Manager
+
+The desktop profile manager edits the V2 `ApplicationProfiles` collection. It keeps the protected fallback in the list for context and leaves the fallback data in the original snapshot. Profiles get stable IDs at creation and copy the applied fallback's zones and bindings as their starting layout. Rename, enable, executable rules, and a confirmed deletion remain draft changes until Apply, Save & Sync. The full configuration uses the same validation, backup, and revision acknowledgement as the other editors. Import and export continue to use the V2 representation.
+
+The manager uses Core's executable basename validation and prevents adding duplicate rules anywhere in the draft. Existing files with duplicate rules across profiles remain valid, and the manager shows the winner using the first-enabled resolver. Matching uses the foreground executable, so browser tabs share a profile. Foreground resolution continues at contact landing, and an existing contact keeps its original profile and binding during a live update.
+
+Zone Editor and Gestures & Actions share a profile picker keyed by stable ID. Each drafts and replaces only the chosen profile's zones or assignments, using that profile's sensitivity in the gesture editor. Disabled application profiles remain editable. The shell follows the last selected saved profile between clean editors and preserves any unapplied draft on navigation. Explicit profile changes ask before discarding a dirty draft, and an external update blocks stale commits. If an applied profile disappears, the next clean load selects the fallback. Dashboard's preview always shows the fallback.
+
+Zone Editor offers Load Active Layout when the draft conflicts and keeps Restore Default Zones scoped to the selected profile. Gestures & Actions keeps Retry Sync, synchronization status, and diagnostics. Manual Reader restart remains on Dashboard.
 
 ## Initial frontend prompt for Codex
 

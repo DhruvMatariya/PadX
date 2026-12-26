@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using PadX.App.Navigation;
 using PadX.App.Services;
 using PadX.App.ViewModels;
 using PadX.Core;
@@ -179,6 +180,237 @@ public sealed class LiveConfigurationTests
             out _, out _, out _));
     }
 
+    [Fact]
+    public async Task ProfilesAndTheirAssignmentsPersistAndActivateThroughTheSameReaderRevision()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Process.StartAsync();
+        var child = fixture.Child!;
+        child.Foreground = "EDITOR.EXE";
+        child.Frame(0, .60);
+        var profileId = await AddProfile(fixture.Profiles, "Editor", "editor.exe");
+        var editor = fixture.Editor;
+        editor.Profiles.SelectedId = profileId;
+        Pick(editor, GestureDirection.Up).Action = editor.Actions.Single(option => option.Id == "volume");
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
+
+        var saved = Assert.IsType<PadXConfiguration>((await fixture.Storage.LoadAsync()).Configuration);
+        Assert.Equal(profileId, Assert.Single(saved.ApplicationProfiles).Id);
+        Assert.Equal("editor.exe", Assert.Single(saved.ApplicationProfiles[0].ApplicationRules).ProcessName);
+        Assert.Equal("volume", saved.ApplicationProfiles[0].Zones[0]
+            .FindBinding(GestureKind.Slide, GestureDirection.Up)?.Action.Type);
+        Assert.Equal("brightness", saved.DefaultProfile.Zones[0]
+            .FindBinding(GestureKind.Slide, GestureDirection.Up)?.Action.Type);
+        Assert.Equal(2, child.Reloads);
+        Assert.Equal(1, fixture.Launches);
+        Assert.Equal(ConfigurationRevision.Compute(saved), fixture.Process.Status.LoadedRevision);
+
+        child.Frame(20, .55);
+        child.Frame(40, .52);
+        child.Frame(60, .52, down: false);
+        Assert.Equal("brightness", await fixture.NextWrite());
+        child.Slide(120, -.05);
+        Assert.Equal("volume", await fixture.NextWrite());
+        child.Slide(240, .05);
+        Assert.Equal("brightness", await fixture.NextWrite());
+
+        await fixture.Process.StopAsync();
+        await fixture.Process.StartAsync();
+        Assert.Equal(ConfigurationRevision.Compute(saved), fixture.Process.Status.LoadedRevision);
+        fixture.Child!.Foreground = "editor.exe";
+        fixture.Child.Slide(360, -.05);
+        Assert.Equal("volume", await fixture.NextWrite());
+
+        var exportPath = Path.Combine(fixture.DirectoryPath, "export.json");
+        Assert.Equal(ConfigurationStatus.Success, (await fixture.Storage.ExportAsync(saved, exportPath)).Status);
+        Assert.Equal(ConfigurationRevision.Compute(saved),
+            ConfigurationRevision.Compute(Assert.IsType<PadXConfiguration>((await fixture.Storage.ImportAsync(exportPath)).Configuration)));
+    }
+
+    [Fact]
+    public async Task ProfileManagerProtectsFallbackAndPreservesUnrelatedProfilesDuringLifecycleEdits()
+    {
+        await using var fixture = new Fixture();
+        var page = fixture.Profiles;
+        var fallback = fixture.Manager.GetCurrent().DefaultProfile;
+        Assert.True(page.IsFallback);
+        Assert.False(page.DeleteProfileCommand.CanExecute(null));
+        page.DisplayName = "Attempted rename";
+        page.Enabled = false;
+        Assert.Equal(fallback.DisplayName, page.DisplayName);
+        Assert.True(page.Enabled);
+
+        var editorId = await AddProfile(page, "Editor", "editor.exe");
+        var otherId = await AddProfile(page, "Word", "WINWORD.EXE");
+        var before = fixture.Manager.GetCurrent();
+        page.SelectedProfile = page.Profiles.Single(item => item.Profile.Id == editorId);
+        page.DisplayName = "Code editor";
+        page.Enabled = false;
+        page.RuleText = "code.exe";
+        page.AddRuleCommand.Execute(null);
+        page.RemoveRuleCommand.Execute(page.Rules.Single(rule => rule.ProcessName == "editor.exe"));
+        await page.ApplyChangesCommand.ExecuteAsync(null);
+
+        var renamed = fixture.Manager.GetCurrent();
+        var updated = renamed.ApplicationProfiles[0];
+        Assert.Equal(editorId, updated.Id);
+        Assert.Equal("Code editor", updated.DisplayName);
+        Assert.False(updated.Enabled);
+        Assert.Equal("code.exe", Assert.Single(updated.ApplicationRules).ProcessName);
+        Assert.Equal(fallback.Id, ApplicationProfileResolver.Resolve(renamed, "code.exe").Id);
+        Assert.Equal(before.ApplicationProfiles[1].Id, otherId);
+
+        fixture.Confirmation.Accept = false;
+        page.DeleteProfileCommand.Execute(null);
+        Assert.False(page.IsDirty);
+        fixture.Confirmation.Accept = true;
+        page.DeleteProfileCommand.Execute(null);
+        Assert.True(page.IsFallback);
+        Assert.Equal(2, fixture.Manager.GetCurrent().ApplicationProfiles.Count);
+        await page.ApplyChangesCommand.ExecuteAsync(null);
+
+        var after = fixture.Manager.GetCurrent();
+        var expected = before with { ApplicationProfiles = [before.ApplicationProfiles[1]] };
+        Assert.Equal(ConfigurationRevision.Compute(expected), ConfigurationRevision.Compute(after));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("C:/apps/editor.exe")]
+    [InlineData("*.exe")]
+    [InlineData("editor")]
+    [InlineData(".exe")]
+    public async Task InvalidExecutableDraftNeverWritesOrActivates(string name)
+    {
+        await using var fixture = new Fixture();
+        await fixture.Process.StartAsync();
+        var initial = fixture.Manager.GetCurrent();
+        var page = fixture.Profiles;
+        page.CreateProfileCommand.Execute(null);
+        page.RuleText = name;
+        page.AddRuleCommand.Execute(null);
+        Assert.Empty(page.Rules);
+        Assert.NotEmpty(page.Errors);
+        Assert.False(page.ApplyChangesCommand.CanExecute(null));
+        await page.ApplyChangesCommand.ExecuteAsync(null);
+        Assert.Same(initial, fixture.Manager.GetCurrent());
+        Assert.Equal(ConfigurationStatus.NotFound, (await fixture.Storage.LoadAsync()).Status);
+        Assert.Equal(0, fixture.Child!.Reloads);
+    }
+
+    [Fact]
+    public async Task DuplicateRulesAreRejectedAndImportedDuplicatesShowTheWinner()
+    {
+        await using var fixture = new Fixture();
+        var first = await AddProfile(fixture.Profiles, "Editor", "editor.exe");
+        var second = await AddProfile(fixture.Profiles, "Notes", "notes.exe");
+        var page = fixture.Profiles;
+        page.RuleText = "EDITOR.exe";
+        page.AddRuleCommand.Execute(null);
+        Assert.Contains("Editor", page.RuleError);
+        Assert.Single(page.Rules);
+        page.RuleText = "";
+
+        var current = fixture.Manager.GetCurrent();
+        var imported = current with
+        {
+            ApplicationProfiles = [current.ApplicationProfiles[0],
+                current.ApplicationProfiles[1] with { ApplicationRules = [new("EDITOR.EXE")] }]
+        };
+        Assert.Equal(ConfigurationStatus.Success, fixture.Manager.Apply(imported).Status);
+        Assert.Equal(second, page.SelectedId);
+        Assert.Contains("Editor wins", page.MatchOrderNotice);
+        Assert.Equal(first, ApplicationProfileResolver.Resolve(imported, "editor.exe").Id);
+    }
+
+    [Fact]
+    public async Task ProfileDraftsSwitchWithConfirmationAndKeepLayoutsAndFactoryResetsScoped()
+    {
+        await using var fixture = new Fixture();
+        var editorId = await AddProfile(fixture.Profiles, "Editor", "editor.exe");
+        var otherId = await AddProfile(fixture.Profiles, "Notes", "notes.exe");
+        var zones = fixture.Zones;
+        zones.Profiles.SelectedId = editorId;
+        zones.Zones[0].Name = "Editor edge";
+        await zones.ApplyChangesCommand.ExecuteAsync(null);
+
+        zones.Zones[0].Name = "Unapplied";
+        fixture.Confirmation.Accept = false;
+        zones.Profiles.SelectedId = otherId;
+        Assert.Equal(editorId, zones.Profiles.SelectedId);
+        Assert.Equal("Unapplied", zones.Zones[0].Name);
+        fixture.Confirmation.Accept = true;
+        zones.Profiles.SelectedId = otherId;
+        Assert.Equal("Left edge", zones.Zones[0].Name);
+        zones.Profiles.SelectedId = editorId;
+        Assert.Equal("Editor edge", zones.Zones[0].Name);
+
+        var editor = fixture.Editor;
+        editor.Profiles.SelectedId = editorId;
+        Pick(editor, GestureDirection.Up).Action = editor.Actions.Single(option => option.Id == "volume");
+        fixture.Confirmation.Accept = false;
+        editor.Profiles.SelectedId = otherId;
+        Assert.Equal(editorId, editor.Profiles.SelectedId);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
+
+        fixture.Confirmation.Accept = true;
+        editor.SelectedBinding = Pick(editor, GestureDirection.Up);
+        await editor.ResetBindingCommand.ExecuteAsync(null);
+        editor.Profiles.SelectedId = otherId;
+        Assert.Equal("Left edge", editor.Preview.SelectedZone!.Name);
+        zones.Profiles.SelectedId = fixture.Manager.GetCurrent().DefaultProfile.Id;
+        zones.Zones[0].Name = "Fallback edge";
+        await zones.ApplyChangesCommand.ExecuteAsync(null);
+
+        var applied = fixture.Manager.GetCurrent();
+        Assert.Equal("Fallback edge", applied.DefaultProfile.Zones[0].DisplayName);
+        Assert.Equal("Editor edge", applied.ApplicationProfiles[0].Zones[0].DisplayName);
+        Assert.Equal("Left edge", applied.ApplicationProfiles[1].Zones[0].DisplayName);
+        Assert.Equal("brightness", applied.ApplicationProfiles[0].Zones[0]
+            .FindBinding(GestureKind.Slide, GestureDirection.Up)?.Action.Type);
+        Assert.Equal("brightness", applied.ApplicationProfiles[1].Zones[0]
+            .FindBinding(GestureKind.Slide, GestureDirection.Up)?.Action.Type);
+    }
+
+    [Fact]
+    public async Task NavigationCarriesSavedSelectionWhilePreservingAnEditorsExistingDraft()
+    {
+        await using var fixture = new Fixture();
+        var first = await AddProfile(fixture.Profiles, "Editor", "editor.exe");
+        var second = await AddProfile(fixture.Profiles, "Notes", "notes.exe");
+        var dispatcher = new InlineDispatcher();
+        using var dashboard = new DashboardViewModel(fixture.Manager, dispatcher);
+        using var settings = new SettingsViewModel(fixture.Manager, dispatcher, fixture.Confirmation);
+        var navigation = new ShellNavigation(dashboard, fixture.Zones, fixture.Editor, fixture.Profiles, settings);
+        await dashboard.InitializeAsync(CancellationToken.None);
+
+        navigation.Selected = navigation.Destinations[3];
+        Assert.Equal(second, fixture.Profiles.SelectedId);
+        navigation.Selected = navigation.Destinations[1];
+        Assert.Equal(second, fixture.Zones.Profiles.SelectedId);
+        fixture.Zones.Zones[0].Name = "Keep this draft";
+        navigation.Selected = navigation.Destinations[2];
+        Assert.Equal(second, fixture.Editor.Profiles.SelectedId);
+        fixture.Editor.Profiles.SelectedId = first;
+        navigation.Selected = navigation.Destinations[1];
+        Assert.Equal(second, fixture.Zones.Profiles.SelectedId);
+        Assert.Equal("Keep this draft", fixture.Zones.Zones[0].Name);
+        Assert.Equal("Left edge", dashboard.Preview.Zones[0].Name);
+    }
+
+    private static async Task<string> AddProfile(ApplicationProfilesViewModel page, string name, string rule)
+    {
+        page.CreateProfileCommand.Execute(null);
+        var id = Assert.IsType<string>(page.SelectedId);
+        page.DisplayName = name;
+        page.RuleText = rule;
+        page.AddRuleCommand.Execute(null);
+        Assert.True(page.ApplyChangesCommand.CanExecute(null));
+        await page.ApplyChangesCommand.ExecuteAsync(null);
+        Assert.False(page.IsDirty);
+        return id;
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("padx-live-sync-");
@@ -191,6 +423,10 @@ public sealed class LiveConfigurationTests
         public ReaderControlsViewModel Controls { get; }
         public ConfigurationApplication Application { get; }
         public GesturesViewModel Editor { get; }
+        public ApplicationProfilesViewModel Profiles { get; }
+        public ZoneEditorViewModel Zones { get; }
+        public Approve Confirmation { get; } = new();
+        public string DirectoryPath => directory.FullName;
         public Child? Child { get; private set; }
         public int Launches { get; private set; }
 
@@ -210,7 +446,9 @@ public sealed class LiveConfigurationTests
             Controls = new(Process, dispatcher, new ReaderDiagnosticBuffer(), Application);
             var registry = new LevelActionRegistry([new("brightness", _ => throw new NotSupportedException()),
                 new("volume", _ => throw new NotSupportedException())]);
-            Editor = new(Manager, dispatcher, new Approve(), registry, Controls, Application);
+            Editor = new(Manager, dispatcher, Confirmation, registry, Controls, Application);
+            Profiles = new(Manager, dispatcher, Confirmation, Application, Controls);
+            Zones = new(Manager, dispatcher, Confirmation, Controls, Application);
         }
 
         public Task<string> NextWrite() => Writes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -218,6 +456,8 @@ public sealed class LiveConfigurationTests
         public async ValueTask DisposeAsync()
         {
             Editor.Dispose();
+            Zones.Dispose();
+            Profiles.Dispose();
             Controls.Dispose();
             await Application.StopAsync();
             await Process.DisposeAsync();
@@ -230,7 +470,7 @@ public sealed class LiveConfigurationTests
     private static GestureBindingDraft Pick(GesturesViewModel editor, GestureDirection direction) =>
         editor.Bindings.Single(binding => binding.Gesture == GestureKind.Slide && binding.Direction == direction);
 
-    private sealed class Child : IReaderChild, IReaderRuntimeInfo, IReaderConfigurationChannel
+    private sealed class Child : IReaderChild, IReaderRuntimeInfo, IReaderConfigurationChannel, IForegroundApplicationProvider
     {
         private readonly ConfigurationService storage;
         private readonly string primaryPath;
@@ -245,6 +485,8 @@ public sealed class LiveConfigurationTests
         public bool RejectReload { get; set; }
         public bool ExitDuringReload { get; set; }
         public int Reloads { get; private set; }
+        public string? Foreground { get; set; }
+        public string? GetForegroundExecutable() => Foreground;
 
         public Child(ConfigurationService storage, string primaryPath, SlideActionRunner runner)
         {
@@ -256,7 +498,7 @@ public sealed class LiveConfigurationTests
         private async Task InitializeAsync(SlideActionRunner runner)
         {
             var startup = await RuntimeConfiguration.LoadAsync(storage);
-            engine = new(startup.Configuration, runner);
+            engine = new(startup.Configuration, runner, this);
             LoadedRevision = ConfigurationRevision.Compute(startup.Configuration);
         }
 
@@ -301,7 +543,8 @@ public sealed class LiveConfigurationTests
 
     private sealed class Approve : IZoneEditorConfirmation
     {
-        public bool Confirm(string title, string message) => true;
+        public bool Accept { get; set; } = true;
+        public bool Confirm(string title, string message) => Accept;
     }
 
     private sealed class InlineDispatcher : IUiDispatcher

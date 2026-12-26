@@ -62,9 +62,9 @@ internal sealed class TouchpadPreviewViewModel : ObservableObject
         }
     }
 
-    public void ShowProfile(ProfileConfiguration? profile)
+    public void ShowProfile(ProfileConfiguration? profile, bool includeDisabled = false)
     {
-        var usable = profile is { Enabled: true } ? profile : null;
+        var usable = includeDisabled || profile is { Enabled: true } ? profile : null;
         var previousZoneId = usable is not null &&
             string.Equals(profileId, usable.Id, StringComparison.OrdinalIgnoreCase)
             ? selectedZone?.Geometry.Id : null;

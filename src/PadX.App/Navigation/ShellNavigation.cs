@@ -14,6 +14,7 @@ internal sealed class NavigationItem(string label, string icon, object page)
 internal sealed class ShellNavigation : ObservableObject
 {
     private NavigationItem selected;
+    private string? lastEditedProfile;
 
     public ShellNavigation(DashboardViewModel dashboard, ZoneEditorViewModel zones, GesturesViewModel gestures,
         ApplicationProfilesViewModel profiles, SettingsViewModel settings)
@@ -38,8 +39,29 @@ internal sealed class ShellNavigation : ObservableObject
         get => selected;
         set
         {
-            if (Destinations.Contains(value))
-                SetProperty(ref selected, value);
+            if (!Destinations.Contains(value) || value == selected)
+                return;
+
+            lastEditedProfile = selected.Page switch
+            {
+                ZoneEditorViewModel editor => editor.Profiles.SelectedId,
+                GesturesViewModel editor => editor.Profiles.SelectedId,
+                ApplicationProfilesViewModel editor => editor.SelectedId,
+                _ => lastEditedProfile
+            };
+            switch (value.Page)
+            {
+                case ZoneEditorViewModel editor:
+                    editor.FollowProfile(lastEditedProfile);
+                    break;
+                case GesturesViewModel editor:
+                    editor.FollowProfile(lastEditedProfile);
+                    break;
+                case ApplicationProfilesViewModel editor:
+                    editor.FollowProfile(lastEditedProfile);
+                    break;
+            }
+            SetProperty(ref selected, value);
         }
     }
 }

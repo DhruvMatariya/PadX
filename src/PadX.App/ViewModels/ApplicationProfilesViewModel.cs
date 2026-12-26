@@ -1,6 +1,333 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PadX.App.Services;
+using PadX.Core.Configuration;
+
 namespace PadX.App.ViewModels;
 
-internal sealed class ApplicationProfilesViewModel
+internal sealed class ProfileListItem(ProfileConfiguration profile, bool fallback = false) : ObservableObject
 {
-    public string Description => "Choose a different touchpad layout for a specific application.";
+    public ProfileConfiguration Profile { get; private set; } = profile;
+    public bool IsFallback { get; } = fallback;
+    public string Label => ProfileOption.From(Profile, IsFallback).Label;
+    public string PendingRule { get; set; } = "";
+
+    public void Update(ProfileConfiguration replacement)
+    {
+        Profile = replacement;
+        OnPropertyChanged(nameof(Label));
+    }
+}
+
+internal sealed partial class ApplicationProfilesViewModel : ObservableObject, IDisposable
+{
+    private readonly IPadXConfigurationManager manager;
+    private readonly IUiDispatcher dispatcher;
+    private readonly IZoneEditorConfirmation confirmation;
+    private readonly ConfigurationApplication application;
+    private PadXConfiguration baseline;
+    private bool disposed;
+    private bool saving;
+    private ProfileListItem? selectedProfile;
+
+    [ObservableProperty] private IReadOnlyList<ProfileListItem> profiles = [];
+    [ObservableProperty] private bool isDirty;
+    [ObservableProperty] private bool hasConflict;
+    [ObservableProperty] private string? message;
+    [ObservableProperty] private string? ruleError;
+    [ObservableProperty] private IReadOnlyList<string> errors = [];
+
+    public ApplicationProfilesViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
+        IZoneEditorConfirmation confirmation, ConfigurationApplication? application = null,
+        ReaderControlsViewModel? reader = null)
+    {
+        this.manager = manager;
+        this.dispatcher = dispatcher;
+        this.confirmation = confirmation;
+        this.application = application ?? new(manager);
+        Reader = reader;
+        baseline = manager.GetCurrent();
+        manager.ConfigurationChanged += OnConfigurationChanged;
+        Reload(manager.GetCurrent());
+    }
+
+    public ReaderControlsViewModel? Reader { get; }
+    public bool CanEdit => !saving && SelectedProfile is { IsFallback: false };
+    public bool CanSelect => !saving;
+    public bool IsFallback => SelectedProfile?.IsFallback == true;
+    public string? SelectedId => SelectedProfile?.Profile.Id;
+    public bool HasApplicationProfiles => Profiles.Count > 1;
+    public string DraftStatus => saving ? "Saving and synchronizing…" :
+        HasConflict ? "The active configuration changed. Reload active profiles to continue." :
+        IsDirty ? "Unapplied profile changes" : "Profiles match the active configuration";
+
+    public ProfileListItem? SelectedProfile
+    {
+        get => selectedProfile;
+        set
+        {
+            if (saving || value is null || !Profiles.Contains(value) || !SetProperty(ref selectedProfile, value))
+                return;
+            RuleError = null;
+            NotifySelection();
+            Refresh();
+        }
+    }
+
+    public string DisplayName
+    {
+        get => SelectedProfile?.Profile.DisplayName ?? "";
+        set
+        {
+            if (CanEdit && DisplayName != value)
+                UpdateSelected(SelectedProfile!.Profile with { DisplayName = value });
+        }
+    }
+
+    public bool Enabled
+    {
+        get => SelectedProfile?.Profile.Enabled == true;
+        set
+        {
+            if (CanEdit && Enabled != value)
+                UpdateSelected(SelectedProfile!.Profile with { Enabled = value });
+        }
+    }
+
+    public string? NameError => SelectedProfile is { IsFallback: false } && string.IsNullOrWhiteSpace(DisplayName)
+        ? "Enter a profile name." : null;
+    public string? RulesError => SelectedProfile is { IsFallback: false } && Rules.Count == 0
+        ? "Add at least one executable name." : null;
+
+    public IReadOnlyList<ApplicationMatchRule> Rules => SelectedProfile?.Profile.ApplicationRules ?? [];
+    public string RuleText
+    {
+        get => SelectedProfile?.PendingRule ?? "";
+        set
+        {
+            if (!CanEdit || RuleText == value)
+                return;
+            SelectedProfile!.PendingRule = value;
+            RuleError = null;
+            OnPropertyChanged();
+            Refresh();
+        }
+    }
+
+    public string? MatchOrderNotice => SelectedProfile is { IsFallback: false } item
+        ? Rules.Select(rule => rule.ProcessName)
+            .Where(name => Profiles.Count(profile => HasRule(profile, name)) > 1)
+            .Select(name =>
+            {
+                var winner = ApplicationProfileResolver.Resolve(Draft(), name);
+                return winner.Id == baseline.DefaultProfile.Id ? $"{name} currently uses the default fallback." :
+                    $"{name} also appears in another profile. {winner.DisplayName} wins in this draft.";
+            })
+            .FirstOrDefault()
+        : null;
+
+    internal void FollowProfile(string? id)
+    {
+        if (!IsDirty && !HasConflict)
+            SelectedProfile = Profiles.FirstOrDefault(item => item.Profile.Id == id);
+    }
+
+    private bool CanCreate() => !saving && !HasConflict;
+    private bool CanModify() => CanEdit && !HasConflict;
+    private bool CanAddRule() => CanModify() && !string.IsNullOrWhiteSpace(RuleText);
+    private bool CanApply() => !saving && IsDirty && !HasConflict && Errors.Count == 0;
+    private bool CanReload() => !saving && (IsDirty || HasConflict);
+
+    [RelayCommand(CanExecute = nameof(CanCreate))]
+    private void CreateProfile()
+    {
+        if (!CanCreate())
+            return;
+        var number = 1;
+        while (Profiles.Any(item => string.Equals(item.Profile.DisplayName, $"Application profile {number}",
+            StringComparison.OrdinalIgnoreCase)))
+            number++;
+
+        var created = new ProfileListItem(new($"app-{Guid.NewGuid():N}", $"Application profile {number}",
+            baseline.DefaultProfile.Zones));
+        Profiles = [.. Profiles, created];
+        SelectedProfile = created;
+        Message = "Name the profile and add at least one executable before applying. Its starting layout comes from the default profile.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanModify))]
+    private void DeleteProfile()
+    {
+        if (!CanModify() || SelectedProfile is not { } item ||
+            !confirmation.Confirm("Delete application profile", $"Remove “{item.Profile.DisplayName}” and its zones and assignments on Apply?"))
+            return;
+        if (HasConflict || !ReferenceEquals(baseline, manager.GetCurrent()))
+        {
+            Observe(manager.GetCurrent());
+            return;
+        }
+        Profiles = Profiles.Where(profile => profile != item).ToArray();
+        SelectedProfile = Profiles[0];
+        Message = "Profile marked for deletion. Apply to save the change.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanAddRule))]
+    private void AddRule()
+    {
+        if (!CanAddRule())
+            return;
+        var executable = RuleText.Trim();
+        if (!ConfigurationValidator.IsExecutableName(executable))
+            RuleError = "Enter an executable name ending in .exe, without a path or wildcard.";
+        else if (Profiles.FirstOrDefault(item => HasRule(item, executable)) is { } duplicate)
+            RuleError = $"This executable is already listed in {duplicate.Profile.DisplayName}.";
+        else
+        {
+            SelectedProfile!.PendingRule = "";
+            var profile = SelectedProfile.Profile;
+            RuleError = null;
+            UpdateSelected(profile with { ApplicationRules = [.. profile.ApplicationRules, new(executable)] });
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanModify))]
+    private void RemoveRule(ApplicationMatchRule? rule)
+    {
+        if (!CanModify() || rule is null || !Rules.Contains(rule))
+            return;
+        UpdateSelected(SelectedProfile!.Profile with { ApplicationRules = Rules.Where(item => item != rule).ToArray() });
+    }
+
+    [RelayCommand(CanExecute = nameof(CanReload))]
+    private void ReloadActiveProfiles()
+    {
+        if (!CanReload() || (IsDirty &&
+            !confirmation.Confirm("Reload active profiles", "Discard the unapplied profile changes?")))
+            return;
+        Reload(manager.GetCurrent());
+        Message = "Profiles reloaded from the active configuration.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanApply))]
+    private async Task ApplyChangesAsync(CancellationToken cancellationToken)
+    {
+        Refresh();
+        if (!CanApply())
+            return;
+        var draft = Draft();
+        saving = true;
+        Refresh();
+        try
+        {
+            var result = await application.ApplyAsync(draft, baseline, cancellationToken);
+            if (disposed)
+                return;
+            if (result.Desktop is { Status: ConfigurationStatus.Success, Configuration: { } applied })
+                Reload(applied);
+            Observe(manager.GetCurrent());
+            Message = result.Message;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            if (!disposed)
+                Message = $"Could not apply profiles: {error.Message}";
+        }
+        finally
+        {
+            saving = false;
+            if (!disposed)
+                Refresh();
+        }
+    }
+
+    private void UpdateSelected(ProfileConfiguration replacement)
+    {
+        SelectedProfile!.Update(replacement);
+        Message = null;
+        NotifySelection();
+        Refresh();
+    }
+
+    private void NotifySelection()
+    {
+        OnPropertyChanged(nameof(SelectedProfile));
+        OnPropertyChanged(nameof(SelectedId));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(Enabled));
+        OnPropertyChanged(nameof(IsFallback));
+        OnPropertyChanged(nameof(Rules));
+        OnPropertyChanged(nameof(RuleText));
+        OnPropertyChanged(nameof(NameError));
+        OnPropertyChanged(nameof(RulesError));
+    }
+
+    private static bool HasRule(ProfileListItem item, string name) => item.Profile.ApplicationRules
+        .Any(rule => string.Equals(rule.ProcessName, name, StringComparison.OrdinalIgnoreCase));
+
+    private PadXConfiguration Draft() => baseline with
+    {
+        ApplicationProfiles = Profiles.Where(item => !item.IsFallback).Select(item => item.Profile).ToArray()
+    };
+
+    private void Refresh()
+    {
+        var draft = Draft();
+        var pending = Profiles.Where(item => !string.IsNullOrWhiteSpace(item.PendingRule)).ToArray();
+        IsDirty = !draft.ApplicationProfiles.SequenceEqual(baseline.ApplicationProfiles) || pending.Length > 0;
+        Errors =
+        [
+            .. manager.Validate(draft).Select(error => $"{error.Path} · {error.Message}"),
+            .. pending.Select(item => $"Add or clear the pending executable name in {item.Profile.DisplayName}.")
+        ];
+        OnPropertyChanged(nameof(CanEdit));
+        OnPropertyChanged(nameof(CanSelect));
+        OnPropertyChanged(nameof(HasApplicationProfiles));
+        OnPropertyChanged(nameof(DraftStatus));
+        OnPropertyChanged(nameof(MatchOrderNotice));
+        CreateProfileCommand.NotifyCanExecuteChanged();
+        DeleteProfileCommand.NotifyCanExecuteChanged();
+        AddRuleCommand.NotifyCanExecuteChanged();
+        RemoveRuleCommand.NotifyCanExecuteChanged();
+        ReloadActiveProfilesCommand.NotifyCanExecuteChanged();
+        ApplyChangesCommand.NotifyCanExecuteChanged();
+    }
+
+    private void OnConfigurationChanged(object? sender, PadXConfiguration ignored) => dispatcher.Post(() =>
+    {
+        if (!disposed && !saving)
+            Observe(manager.GetCurrent());
+    });
+
+    private void Observe(PadXConfiguration current)
+    {
+        if (ReferenceEquals(current, baseline))
+            return;
+        if (IsDirty)
+        {
+            HasConflict = true;
+            Refresh();
+        }
+        else
+            Reload(current);
+    }
+
+    private void Reload(PadXConfiguration snapshot)
+    {
+        var id = SelectedId;
+        baseline = snapshot;
+        Profiles = [new(snapshot.DefaultProfile, true), .. snapshot.ApplicationProfiles.Select(profile => new ProfileListItem(profile))];
+        selectedProfile = Profiles.FirstOrDefault(item => item.Profile.Id == id) ?? Profiles[0];
+        HasConflict = false;
+        RuleError = null;
+        NotifySelection();
+        Refresh();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        manager.ConfigurationChanged -= OnConfigurationChanged;
+        ApplyChangesCommand.Cancel();
+    }
 }

@@ -21,7 +21,12 @@
 
         <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,14">
             <StackPanel>
-                <TextBlock Text="{Binding ProfileLabel}" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="Editing profile" Style="{StaticResource BodySecondary}" />
+                <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Profiles.Options}"
+                          DisplayMemberPath="Label" SelectedValuePath="Id"
+                          SelectedValue="{Binding Profiles.SelectedId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
+                          AutomationProperties.Name="Zone editing profile" MaxWidth="420" HorizontalAlignment="Stretch"
+                          Margin="0,4,0,8" />
                 <TextBlock Text="{Binding ActiveStatus}" Style="{StaticResource BodySecondary}" Margin="0,3,0,0" />
                 <TextBlock Text="{Binding DraftStatus}" Foreground="{StaticResource AccentBrush}" Margin="0,4,0,0"
                            TextWrapping="Wrap" />
@@ -42,7 +47,6 @@
         <WrapPanel Margin="0,0,0,6">
             <Button Margin="0,0,8,8" Content="Add Zone" Command="{Binding AddZoneCommand}" Style="{StaticResource DarkButton}" />
             <Button Margin="0,0,8,8" Content="Delete Zone" Command="{Binding DeleteZoneCommand}" Style="{StaticResource DestructiveButton}" />
-            <Button Margin="0,0,8,8" Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" />
             <Button Margin="0,0,8,8" Content="Restore Default Zones" Command="{Binding RestoreDefaultZonesCommand}"
                     Style="{StaticResource DestructiveButton}" />
             <Button Margin="0,0,8,8" Content="Apply, Save &amp; Sync" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" />
@@ -52,7 +56,10 @@
             <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" Margin="0,0,8,4" />
             <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}" Style="{StaticResource DarkButton}" />
         </WrapPanel>
-        <TextBlock Text="Reset Draft reloads the applied layout. Restore Default Zones prepares the built-in layout for review."
+        <Button Content="Load Active Layout" Command="{Binding LoadActiveLayoutCommand}" Style="{StaticResource DarkButton}"
+                Visibility="{Binding HasConflict, Converter={StaticResource VisibleWhenTrue}}"
+                HorizontalAlignment="Left" Margin="0,0,0,8" />
+        <TextBlock Text="Restore Default Zones prepares the built-in layout for this profile."
                    Style="{StaticResource BodySecondary}" Margin="0,0,0,12" />
         <Grid>
             <Grid.ColumnDefinitions>
@@ -94,7 +101,7 @@
                         <TextBlock Text="Zones" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
                         <ListBox ItemsSource="{Binding Zones}" SelectedItem="{Binding SelectedZone, Mode=TwoWay}"
                                  BorderThickness="0" Background="Transparent"
-                                 AutomationProperties.Name="Zones in the default profile" MaxHeight="220"
+                                 AutomationProperties.Name="Zones in the selected profile" MaxHeight="220"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource SidebarItem}">

@@ -16,7 +16,7 @@ public sealed class DesktopPresentationTests
         using var dashboard = new DashboardViewModel(new FakeConfigurationManager(), new TestDispatcher());
         using var zones = CreateZoneEditor();
         using var gestures = CreateGesturesEditor();
-        var profiles = new ApplicationProfilesViewModel();
+        using var profiles = CreateProfileEditor();
         using var settings = CreateSettingsEditor();
         var navigation = new ShellNavigation(dashboard, zones, gestures, profiles, settings);
         var selectedPages = new List<object>();
@@ -42,7 +42,8 @@ public sealed class DesktopPresentationTests
         using var editor = CreateZoneEditor();
         using var gestures = CreateGesturesEditor();
         using var settings = CreateSettingsEditor();
-        var navigation = new ShellNavigation(dashboard, editor, gestures, new(), settings);
+        using var profiles = CreateProfileEditor();
+        var navigation = new ShellNavigation(dashboard, editor, gestures, profiles, settings);
         var selected = navigation.Selected;
         var notifications = 0;
         navigation.PropertyChanged += (_, _) => notifications++;
@@ -59,7 +60,8 @@ public sealed class DesktopPresentationTests
         using var editor = CreateZoneEditor();
         using var gestures = CreateGesturesEditor();
         using var settings = CreateSettingsEditor();
-        var navigation = new ShellNavigation(dashboard, editor, gestures, new(), settings);
+        using var profiles = CreateProfileEditor();
+        var navigation = new ShellNavigation(dashboard, editor, gestures, profiles, settings);
 
         navigation.OpenZoneEditorCommand.Execute(null);
 
@@ -256,6 +258,9 @@ public sealed class DesktopPresentationTests
 
     private static GesturesViewModel CreateGesturesEditor() =>
         new(new FakeConfigurationManager(), new TestDispatcher(), new DeclineConfirmation(), new LevelActionRegistry([]));
+
+    private static ApplicationProfilesViewModel CreateProfileEditor() =>
+        new(new FakeConfigurationManager(), new TestDispatcher(), new DeclineConfirmation());
 
     private static ZoneEditorViewModel CreateZoneEditor() =>
         new(new FakeConfigurationManager(), new TestDispatcher(), new DeclineConfirmation());

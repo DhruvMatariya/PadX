@@ -90,7 +90,8 @@ public static class ConfigurationValidator
         }
     }
 
-    private static bool IsExecutableName(string? name) =>
+    /// <summary>Checks whether a name can be used as an exact executable matching rule.</summary>
+    public static bool IsExecutableName(string? name) =>
         name is { Length: > 4 and <= 255 } && name == name.Trim() &&
         name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
         name[..^4].Any(character => character != '.' && !char.IsWhiteSpace(character)) &&

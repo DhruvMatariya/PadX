@@ -1,11 +1,134 @@
 <UserControl x:Class="PadX.App.Views.ApplicationProfilesView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="Page">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+    </UserControl.Resources>
     <StackPanel>
         <TextBlock Text="Application Profiles" Style="{StaticResource PageTitle}" />
-        <TextBlock Text="{Binding Description}" Style="{StaticResource BodySecondary}" Margin="0,6,0,26" />
+        <TextBlock Text="Use different zones and gestures depending on which application is in the foreground."
+                   Style="{StaticResource BodySecondary}" Margin="0,6,0,16" />
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="Profiles" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
+                         IsEnabled="{Binding CanSelect}" AutomationProperties.Name="Application profiles"
+                         BorderThickness="0" Background="Transparent" MaxHeight="210"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource SidebarItem}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="No application profiles yet. New profiles start with the current default layout."
+                           Margin="0,6,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasApplicationProfiles}" Value="False">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <WrapPanel Margin="0,8,0,0">
+                    <Button Content="New Profile" Command="{Binding CreateProfileCommand}"
+                            Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                    <Button Content="Delete Profile" Command="{Binding DeleteProfileCommand}"
+                            Style="{StaticResource DestructiveButton}" Margin="0,0,0,6" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="{Binding SelectedProfile.Label}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+                <TextBlock Text="Used when the foreground executable is unknown or no enabled profile matches. Edit its layout and assignments in Zone Editor or Gestures &amp; Actions."
+                           Visibility="{Binding IsFallback, Converter={StaticResource VisibleWhen}}"
+                           Style="{StaticResource BodySecondary}" Margin="0,6,0,0" />
+                <StackPanel IsEnabled="{Binding CanEdit}">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsFallback}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <TextBlock Text="Display name" Style="{StaticResource BodySecondary}" Margin="0,12,0,4" />
+                    <TextBox Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="Profile display name" Padding="8,6"
+                             Style="{StaticResource DarkTextInput}" />
+                    <TextBlock Text="{Binding NameError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+                    <CheckBox Content="Enabled" IsChecked="{Binding Enabled}" Style="{StaticResource DarkCheckBox}" Margin="0,8,0,14" />
+                    <TextBlock Text="Matching executables" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Enter exact executable names like WINWORD.EXE or Code.exe. Case is ignored. The first enabled match in the profile list wins. A website uses its browser’s executable."
+                               Style="{StaticResource BodySecondary}" Margin="0,4,0,8" />
+                    <ItemsControl ItemsSource="{Binding Rules}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button Content="Remove" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                                            Command="{Binding DataContext.RemoveRuleCommand, ElementName=Page}" CommandParameter="{Binding}"
+                                            AutomationProperties.Name="{Binding ProcessName, StringFormat='Remove {0}'}" Margin="12,0,0,0" />
+                                    <TextBlock Text="{Binding ProcessName}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <DockPanel Margin="0,4,0,0">
+                        <Button DockPanel.Dock="Right" Content="Add Rule" Command="{Binding AddRuleCommand}"
+                                Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
+                        <TextBox Text="{Binding RuleText, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
+                                 AutomationProperties.Name="Executable name" Style="{StaticResource DarkTextInput}">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Enter" Command="{Binding AddRuleCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
+                    </DockPanel>
+                    <TextBlock Text="{Binding RuleError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Text="{Binding RulesError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding MatchOrderNotice}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+                    <TextBlock Text="After applying, edit this profile’s zones and assignments in Zone Editor or Gestures &amp; Actions."
+                               Style="{StaticResource BodySecondary}" Margin="0,8,0,0" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <Border Style="{StaticResource Card}">
-            <TextBlock Text="Editing is not available yet." Style="{StaticResource BodySecondary}" />
+            <StackPanel>
+                <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" Margin="0,4,0,0"
+                           AutomationProperties.LiveSetting="Polite" />
+                <ItemsControl ItemsSource="{Binding Errors}" Margin="0,0,0,6">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <WrapPanel>
+                    <Button Content="Apply, Save &amp; Sync" Command="{Binding ApplyChangesCommand}"
+                            Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
+                    <Button Content="Reload Active Profiles" Command="{Binding ReloadActiveProfilesCommand}"
+                            Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                    <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}"
+                            Style="{StaticResource DarkButton}" Margin="0,0,0,6" />
+                </WrapPanel>
+                <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
+                <TextBlock Text="{Binding Reader.SyncMessage}" Style="{StaticResource BodySecondary}" />
+            </StackPanel>
         </Border>
     </StackPanel>
 </UserControl>

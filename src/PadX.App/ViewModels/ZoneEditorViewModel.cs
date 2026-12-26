@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PadX.App.Services;
@@ -36,6 +35,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         this.confirmation = confirmation;
         Reader = reader;
         this.application = application ?? new(manager);
+        Profiles = new(dispatcher, SwitchProfile);
         Zones = new(zones);
         baseline = manager.GetCurrent();
         manager.ConfigurationChanged += OnConfigurationChanged;
@@ -44,9 +44,33 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
 
     public ReadOnlyObservableCollection<EditableZone> Zones { get; private set; }
     public event Action? PointerEditDiscarded;
-    private ProfileConfiguration? Profile => baseline.DefaultProfile is { Enabled: true } profile ? profile : null;
+    public ProfilePicker Profiles { get; }
+    private ProfileConfiguration? Profile => ProfilePicker.Find(baseline, Profiles.SelectedId);
     public string ProfileLabel => Profile is { } profile
-        ? $"Default profile · {profile.DisplayName}" : "Default profile unavailable";
+        ? ProfileOption.From(profile, profile.Id == baseline.DefaultProfile.Id).Label : "Profile unavailable";
+
+    internal void FollowProfile(string? id)
+    {
+        if (!IsDirty && !HasConflict && interaction is null && !saving)
+            Profiles.SelectedId = id;
+    }
+
+    private bool SwitchProfile(string id)
+    {
+        if (saving || ((IsDirty || interaction is not null) &&
+            !confirmation.Confirm("Switch profiles", "Discard the unapplied zone edits and switch profiles?")))
+            return false;
+        var current = manager.GetCurrent();
+        if (ProfilePicker.Find(current, id) is null)
+        {
+            ObserveCurrent(current);
+            return false;
+        }
+        DiscardPointerEdit();
+        LoadSnapshot(current, id);
+        Message = null;
+        return true;
+    }
     public bool HasZones => zones.Count > 0;
     public bool CanEdit => Profile is not null && !saving;
     public string ActiveStatus => saving ? "Saving and synchronizing…" : "Active configuration loaded";
@@ -70,7 +94,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
 
     private bool CanAdd() => CanEdit && interaction is null;
     private bool CanDelete() => CanAdd() && SelectedZone is not null;
-    private bool CanReset() => !saving && (IsDirty || HasConflict || interaction is not null);
+    private bool CanLoadActiveLayout() => !saving && (IsDirty || HasConflict || interaction is not null);
     private bool CanRestoreZones() => CanAdd() && !HasConflict;
     private bool CanApply() => CanAdd() && IsDirty && !HasConflict && Errors.Count == 0;
 
@@ -111,20 +135,24 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         Refresh();
     }
 
-    [RelayCommand(CanExecute = nameof(CanReset))]
-    private void ResetDraft()
+    [RelayCommand(CanExecute = nameof(CanLoadActiveLayout))]
+    private void LoadActiveLayout()
     {
-        if (!CanReset() || ((IsDirty || interaction is not null) &&
-            !confirmation.Confirm("Reset draft", "Discard your draft edits and load the active configuration?")))
+        if (!CanLoadActiveLayout() || ((IsDirty || interaction is not null) &&
+            !confirmation.Confirm("Load active layout", "Discard your draft edits and load the active configuration?")))
             return;
 
-        if (interaction is not null)
-        {
-            interaction = null;
-            PointerEditDiscarded?.Invoke();
-        }
+        DiscardPointerEdit();
         LoadSnapshot(manager.GetCurrent());
         Message = "Draft reset to the active configuration.";
+    }
+
+    private void DiscardPointerEdit()
+    {
+        if (interaction is null)
+            return;
+        interaction = null;
+        PointerEditDiscarded?.Invoke();
     }
 
     [RelayCommand(CanExecute = nameof(CanRestoreZones))]
@@ -270,7 +298,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         if (IsDirty || interaction is not null)
         {
             HasConflict = true;
-            Message = "The active configuration changed. Reset Draft to load it before applying edits.";
+            Message = "The active configuration changed. Load the active layout before applying edits.";
             Refresh();
         }
         else
@@ -280,11 +308,13 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         }
     }
 
-    private void LoadSnapshot(PadXConfiguration snapshot)
+    private void LoadSnapshot(PadXConfiguration snapshot, string? profileId = null)
     {
-        var id = Profile?.Id == snapshot.DefaultProfile?.Id ? SelectedZone?.Geometry.Id : null;
+        var profile = ProfilePicker.Find(snapshot, profileId ?? Profiles.SelectedId) ?? snapshot.DefaultProfile;
+        var zoneId = Profiles.SelectedId == profile.Id ? SelectedZone?.Geometry.Id : null;
         baseline = snapshot;
-        ReplaceDraft(Profile?.Zones ?? [], id);
+        Profiles.Load(snapshot, profile.Id);
+        ReplaceDraft(profile.Zones, zoneId);
         HasConflict = false;
         Refresh();
     }
@@ -310,7 +340,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     }
 
     private PadXConfiguration? DraftSnapshot() => Profile is { } profile
-        ? baseline with { DefaultProfile = profile with { Zones = zones.Select(zone => zone.Snapshot()).ToArray() } } : null;
+        ? ProfilePicker.Replace(baseline, profile with { Zones = zones.Select(zone => zone.Snapshot()).ToArray() }) : null;
 
     private void DraftChanged()
     {
@@ -322,12 +352,13 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     private void Refresh()
     {
         var draft = DraftSnapshot();
+        var path = ProfilePicker.Path(baseline, Profiles.SelectedId);
         var inputErrors = zones.Select((zone, index) => (zone.GeometryError, index))
             .Where(item => item.GeometryError is not null)
-            .Select(item => new ConfigurationError($"$.defaultProfile.zones[{item.index}].geometry", item.GeometryError!));
+            .Select(item => new ConfigurationError($"{path}.zones[{item.index}].geometry", item.GeometryError!));
         Errors = draft is null ? [] : [.. inputErrors, .. manager.Validate(draft)];
         IsDirty = draft is not null && (zones.Any(zone => zone.GeometryError is not null) ||
-            !draft.DefaultProfile.Zones.SequenceEqual(Profile!.Zones));
+            !zones.Select(zone => zone.Snapshot()).SequenceEqual(Profile!.Zones));
 
         OnPropertyChanged(nameof(ProfileLabel));
         OnPropertyChanged(nameof(HasZones));
@@ -342,7 +373,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     {
         AddZoneCommand.NotifyCanExecuteChanged();
         DeleteZoneCommand.NotifyCanExecuteChanged();
-        ResetDraftCommand.NotifyCanExecuteChanged();
+        LoadActiveLayoutCommand.NotifyCanExecuteChanged();
         RestoreDefaultZonesCommand.NotifyCanExecuteChanged();
         ApplyChangesCommand.NotifyCanExecuteChanged();
     }

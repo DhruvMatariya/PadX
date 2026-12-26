@@ -41,6 +41,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         this.dispatcher = dispatcher;
         this.confirmation = confirmation;
         Reader = reader;
+        Profiles = new(dispatcher, SwitchProfile);
         this.application = application ?? new(manager);
         Actions = [new(null, "No override · use shared if available", "A matching shared slide action may run.",
             ""), ActionChoice.Unassigned, .. registry.Registrations.Select(ActionChoice.From)];
@@ -48,6 +49,32 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         Preview.PropertyChanged += OnPreviewChanged;
         manager.ConfigurationChanged += OnConfigurationChanged;
         Reload(manager.GetCurrent());
+    }
+
+    public ProfilePicker Profiles { get; }
+    private ProfileConfiguration Profile => ProfilePicker.Find(baseline, Profiles.SelectedId) ?? baseline.DefaultProfile;
+    public string ProfileLabel => ProfileOption.From(Profile, Profile.Id == baseline.DefaultProfile.Id).Label;
+
+    internal void FollowProfile(string? id)
+    {
+        if (!IsDirty && !HasConflict && !saving)
+            Profiles.SelectedId = id;
+    }
+
+    private bool SwitchProfile(string id)
+    {
+        if (saving || (IsDirty &&
+            !confirmation.Confirm("Switch profiles", "Discard the unapplied gesture edits and switch profiles?")))
+            return false;
+        var current = manager.GetCurrent();
+        if (ProfilePicker.Find(current, id) is null)
+        {
+            Observe(current);
+            return false;
+        }
+        Reload(current, id);
+        Message = null;
+        return true;
     }
 
     public TouchpadPreviewViewModel Preview { get; } = new();
@@ -84,7 +111,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             Message = "The active configuration changed during confirmation. Review the draft before restoring.";
             return;
         }
-        var profile = baseline.DefaultProfile;
+        var profile = Profile;
         var zone = profile.Zones.Single(item => item.Geometry.Id == selected.Geometry.Id);
         ReplaceRows(profile, zone with { Bindings = factory?.Bindings ?? [] });
         SetRows();
@@ -96,7 +123,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     private Task ApplyChangesAsync(CancellationToken cancellationToken)
     {
         var proposed = Refresh();
-        return CanApply() ? CommitAsync(proposed, Reload, null, cancellationToken) : Task.CompletedTask;
+        return CanApply() ? CommitAsync(proposed, applied => Reload(applied), null, cancellationToken) : Task.CompletedTask;
     }
 
     private bool CanResetBinding() => CanRestoreAssignments() && SelectedBinding is { IsCompatible: true };
@@ -110,7 +137,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             return Task.CompletedTask;
 
         var expected = baseline;
-        var profile = expected.DefaultProfile;
+        var profile = Profile;
         var zone = profile.Zones.Single(item => item.Geometry.Id == selected.Geometry.Id);
         var shipped = PadXConfiguration.CreateDefault().DefaultProfile.Zones.FirstOrDefault(item =>
             string.Equals(item.Geometry.Id, zone.Geometry.Id, StringComparison.OrdinalIgnoreCase));
@@ -137,23 +164,23 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         if (replacement is not null)
             bindings = bindings.Append(replacement);
         var updated = zone with { Bindings = bindings.ToArray() };
-        var proposed = expected with { DefaultProfile = profile with
+        var proposed = ProfilePicker.Replace(expected, profile with
         {
             Zones = profile.Zones.Select(item => item.Geometry.Id == zone.Geometry.Id ? updated : item).ToArray()
-        } };
+        });
         return CommitAsync(proposed, applied =>
         {
             baseline = applied;
-            var activeZone = applied.DefaultProfile.Zones.Single(item => item.Geometry.Id == zone.Geometry.Id);
+            var activeZone = Profile.Zones.Single(item => item.Geometry.Id == zone.Geometry.Id);
             var rows = drafts[zone.Geometry.Id].ToArray();
             var index = Array.FindIndex(rows, item => (item.Gesture, item.Direction) == (row.Gesture, row.Direction));
             rows[index].PropertyChanged -= OnBindingChanged;
-            var restored = new GestureBindingDraft(applied.Global, applied.DefaultProfile, activeZone,
+            var restored = new GestureBindingDraft(applied.Global, Profile, activeZone,
                 row.Gesture, row.Direction, Actions);
             restored.PropertyChanged += OnBindingChanged;
             rows[index] = restored;
             drafts[zone.Geometry.Id] = rows;
-            Preview.ShowProfile(applied.DefaultProfile);
+            Preview.ShowProfile(Profile, includeDisabled: true);
             SetRows();
             if (Preview.SelectedZone?.Geometry.Id == zone.Geometry.Id)
                 SelectedBinding = restored;
@@ -219,19 +246,17 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             Reload(current);
     }
 
-    private void Reload(PadXConfiguration snapshot)
+    private void Reload(PadXConfiguration snapshot, string? profileId = null)
     {
         var selected = SelectedBinding is { } binding ? (binding.Gesture, binding.Direction)
             : (GestureKind.Slide, GestureDirection.None);
         DetachDrafts();
         baseline = snapshot;
-        var profile = snapshot.DefaultProfile;
-        if (profile is { Enabled: true })
-        {
-            foreach (var zone in profile.Zones)
-                ReplaceRows(profile, zone);
-        }
-        Preview.ShowProfile(profile);
+        var profile = ProfilePicker.Find(snapshot, profileId ?? Profiles.SelectedId) ?? snapshot.DefaultProfile;
+        Profiles.Load(snapshot, profile.Id);
+        foreach (var zone in profile.Zones)
+            ReplaceRows(profile, zone);
+        Preview.ShowProfile(profile, includeDisabled: true);
         Preview.SelectedZone ??= Preview.Zones.FirstOrDefault();
         SetRows();
         SelectedBinding = VisibleBindings.FirstOrDefault(row => (row.Gesture, row.Direction) == selected)
@@ -284,58 +309,57 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         var next = baseline;
         var errors = new List<string>();
         var dirty = false;
-        if (baseline.DefaultProfile is { Enabled: true } profile)
+        var profile = Profile;
+        var zones = profile.Zones.Select(zone =>
         {
-            var zones = profile.Zones.Select(zone =>
+            var indexed = new Dictionary<(GestureKind, GestureDirection), GestureBinding>();
+            var rows = drafts[zone.Geometry.Id];
+            var fallback = rows.Single(row => row.Gesture == GestureKind.Slide && row.Direction == GestureDirection.None);
+            foreach (var row in rows)
             {
-                var indexed = new Dictionary<(GestureKind, GestureDirection), GestureBinding>();
-                var rows = drafts[zone.Geometry.Id];
-                var fallback = rows.Single(row => row.Gesture == GestureKind.Slide && row.Direction == GestureDirection.None);
-                foreach (var row in rows)
-                {
-                    if (row.IsCompatible && row.Direction != GestureDirection.None)
-                        row.FallbackStatus = !row.HasAction && !row.BlocksFallback && fallback is { HasAction: true, Enabled: true }
-                            ? $"Uses shared slide · {fallback.Action!.Name}" : null;
-                    var binding = row.Build(out var error);
-                    if (error is not null)
-                        errors.Add($"{zone.DisplayName} · {row.Label}: {error}");
-                    if (binding is not null)
-                        indexed.Add((binding.Gesture, binding.Direction), binding);
-                }
-                var ordered = new List<GestureBinding>();
-                foreach (var current in zone.Bindings)
-                {
-                    if (indexed.Remove((current.Gesture, current.Direction), out var replacement))
-                        ordered.Add(replacement);
-                }
-                ordered.AddRange(indexed.Values);
-                dirty |= !zone.Bindings.SequenceEqual(ordered);
-                return zone with { Bindings = ordered.ToArray() };
-            }).ToArray();
-            next = baseline with { DefaultProfile = profile with { Zones = zones } };
-        }
+                if (row.IsCompatible && row.Direction != GestureDirection.None)
+                    row.FallbackStatus = !row.HasAction && !row.BlocksFallback && fallback is { HasAction: true, Enabled: true }
+                        ? $"Uses shared slide · {fallback.Action!.Name}" : null;
+                var binding = row.Build(out var error);
+                if (error is not null)
+                    errors.Add($"{zone.DisplayName} · {row.Label}: {error}");
+                if (binding is not null)
+                    indexed.Add((binding.Gesture, binding.Direction), binding);
+            }
+            var ordered = new List<GestureBinding>();
+            foreach (var current in zone.Bindings)
+            {
+                if (indexed.Remove((current.Gesture, current.Direction), out var replacement))
+                    ordered.Add(replacement);
+            }
+            ordered.AddRange(indexed.Values);
+            dirty |= !zone.Bindings.SequenceEqual(ordered);
+            return zone with { Bindings = ordered.ToArray() };
+        }).ToArray();
+        next = ProfilePicker.Replace(baseline, profile with { Zones = zones });
         IsDirty = dirty || errors.Count > 0;
-        errors.AddRange(manager.Validate(next).Select(error => DisplayError(next, error)));
+        errors.AddRange(manager.Validate(next).Select(error => DisplayError(profile, ProfilePicker.Path(next, profile.Id), error)));
         Errors = errors.AsReadOnly();
         ReflectState();
         return next;
     }
 
-    private static string DisplayError(PadXConfiguration configuration, ConfigurationError error)
+    private static string DisplayError(ProfileConfiguration profile, string profilePath, ConfigurationError error)
     {
-        const string prefix = "$.defaultProfile.zones[";
+        var prefix = profilePath + ".zones[";
         if (!error.Path.StartsWith(prefix, StringComparison.Ordinal))
             return error.Message;
         var end = error.Path.IndexOf(']', prefix.Length);
         if (end > prefix.Length &&
             int.TryParse(error.Path.AsSpan(prefix.Length, end - prefix.Length), out var index)
-            && index >= 0 && index < configuration.DefaultProfile.Zones.Count)
-            return $"{configuration.DefaultProfile.Zones[index].DisplayName} · {error.Message}";
+            && index >= 0 && index < profile.Zones.Count)
+            return $"{profile.Zones[index].DisplayName} · {error.Message}";
         return error.Message;
     }
 
     private void ReflectState()
     {
+        OnPropertyChanged(nameof(ProfileLabel));
         OnPropertyChanged(nameof(DraftStatus));
         OnPropertyChanged(nameof(CanEdit));
         ApplyChangesCommand.NotifyCanExecuteChanged();

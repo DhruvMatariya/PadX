@@ -209,10 +209,10 @@ public sealed class ZoneEditorTests
         var original = fixture.Manager.GetCurrent();
         editor.Zones[0].Name = "Draft name";
         fixture.Confirmation.Accept = false;
-        editor.ResetDraftCommand.Execute(null);
+        editor.LoadActiveLayoutCommand.Execute(null);
         Assert.True(editor.IsDirty);
         fixture.Confirmation.Accept = true;
-        editor.ResetDraftCommand.Execute(null);
+        editor.LoadActiveLayoutCommand.Execute(null);
 
         Assert.Same(original, fixture.Manager.GetCurrent());
         Assert.Equal(original.DefaultProfile.Zones[0].DisplayName, editor.Zones[0].Name);
@@ -242,8 +242,8 @@ public sealed class ZoneEditorTests
         editor.PointerEditDiscarded += () => discardedPointer++;
 
         fixture.Confirmation.Accept = false;
-        Assert.True(editor.ResetDraftCommand.CanExecute(null));
-        editor.ResetDraftCommand.Execute(null);
+        Assert.True(editor.LoadActiveLayoutCommand.CanExecute(null));
+        editor.LoadActiveLayoutCommand.Execute(null);
         Assert.Equal(0, discardedPointer);
         Assert.True(editor.IsDirty);
 
@@ -255,7 +255,7 @@ public sealed class ZoneEditorTests
         Assert.Equal(ConfigurationStatus.Success, fixture.Manager.Apply(external).Status);
         var applied = fixture.Manager.GetCurrent();
         fixture.Confirmation.Accept = true;
-        editor.ResetDraftCommand.Execute(null);
+        editor.LoadActiveLayoutCommand.Execute(null);
         fixture.Dispatcher.Drain();
 
         Assert.Equal(1, discardedPointer);
@@ -330,7 +330,7 @@ public sealed class ZoneEditorTests
         Assert.Equal("Local draft", editor.Zones[0].Name);
         Assert.Equal("Externally updated", fixture.Manager.GetCurrent().DefaultProfile.DisplayName);
         Assert.False(editor.ApplyChangesCommand.CanExecute(null));
-        editor.ResetDraftCommand.Execute(null);
+        editor.LoadActiveLayoutCommand.Execute(null);
         Assert.False(editor.HasConflict);
         Assert.Contains("Externally updated", editor.ProfileLabel);
     }

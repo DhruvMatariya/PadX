@@ -12,7 +12,7 @@ public sealed class DarkInputThemeTests
     [InlineData("DashboardView", 2)]
     [InlineData("ZoneEditorView", 6)]
     [InlineData("GesturesView", 14)]
-    [InlineData("ApplicationProfilesView", 0)]
+    [InlineData("ApplicationProfilesView", 3)]
     [InlineData("SettingsView", 0)]
     public void PageInputsOptInToDarkTemplates(string page, int minimumInputs)
     {
@@ -84,6 +84,24 @@ public sealed class DarkInputThemeTests
         Assert.Equal("{StaticResource DarkButtonTemplate}",
             (string?)Assert.Single(FindStyle(theme, "DarkButton").Elements(Wpf + "Setter"),
                 element => (string?)element.Attribute("Property") == "Template").Attribute("Value"));
+    }
+
+    [Fact]
+    public void EditorToolbarsKeepSyncAndScopeRecoveryControlsToTheirPages()
+    {
+        static string?[] Commands(XDocument view) => view.Descendants(Wpf + "Button")
+            .Select(button => (string?)button.Attribute("Command")).ToArray();
+
+        var gestures = Commands(Load("GesturesView"));
+        var dashboard = Commands(Load("DashboardView"));
+        var zones = Commands(Load("ZoneEditorView"));
+        Assert.DoesNotContain("{Binding Reader.RestartCommand}", gestures);
+        Assert.Contains("{Binding RestartCommand}", dashboard);
+        Assert.Contains("{Binding Reader.RetrySyncCommand}", gestures);
+        Assert.DoesNotContain("{Binding ResetDraftCommand}", zones);
+        Assert.Contains("{Binding RestoreDefaultZonesCommand}", zones);
+        Assert.DoesNotContain(Load("ZoneEditorView").Descendants(Wpf + "Button"),
+            button => (string?)button.Attribute("Content") == "Reset Draft");
     }
 
     private static XDocument Load(string name) =>

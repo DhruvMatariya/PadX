@@ -11,10 +11,16 @@
     </UserControl.Resources>
     <StackPanel>
         <TextBlock Text="Gestures &amp; Actions" Style="{StaticResource PageTitle}" />
-        <TextBlock Text="Assign actions to the default profile’s zones and tune how slides adjust system levels."
+        <TextBlock Text="Assign actions to zones in the selected profile and tune slide controls."
                    Style="{StaticResource BodySecondary}" Margin="0,6,0,14" />
         <Border Style="{StaticResource Card}" Margin="0,0,0,14" Padding="16,12">
             <StackPanel>
+                <TextBlock Text="Editing profile" Style="{StaticResource BodySecondary}" />
+                <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Profiles.Options}"
+                          DisplayMemberPath="Label" SelectedValuePath="Id"
+                          SelectedValue="{Binding Profiles.SelectedId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
+                          AutomationProperties.Name="Gesture editing profile" MaxWidth="420" HorizontalAlignment="Stretch"
+                          Margin="0,4,0,12" />
                 <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SectionTitle}" />
                 <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" AutomationProperties.LiveSetting="Polite" />
                 <TextBlock Text="Apply saves pending edits and synchronizes the running Reader."
@@ -23,7 +29,6 @@
                     <Button Content="Apply, Save &amp; Sync" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
                     <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
                     <Button Content="Reset Selected Gesture" Command="{Binding ResetBindingCommand}" Style="{StaticResource DestructiveButton}" Margin="0,0,8,6" />
-                    <Button Content="Restart Reader" Command="{Binding Reader.RestartCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
                 </WrapPanel>
                 <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
                         <TextBlock Text="{Binding Reader.LastAcknowledgedRevision, StringFormat='Acknowledged revision {0}', TargetNullValue=''}"
@@ -45,7 +50,7 @@
         <Border Style="{StaticResource Card}" Margin="0,0,0,14">
             <StackPanel>
                 <TextBlock Text="Choose a zone" Style="{StaticResource SectionTitle}" />
-                <TextBlock Text="{Binding Preview.ProfileLabel}" Style="{StaticResource BodySecondary}" Margin="0,3,0,0" />
+                <TextBlock Text="{Binding ProfileLabel}" Style="{StaticResource BodySecondary}" Margin="0,3,0,0" />
                 <TextBlock Text="{Binding Preview.EmptyMessage}" Margin="0,4,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
