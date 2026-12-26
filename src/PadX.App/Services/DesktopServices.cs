@@ -25,11 +25,15 @@ internal static class DesktopServices
             provider.GetRequiredService<SlideActionRunner>()));
         services.AddSingleton<IPadXEngine>(provider => provider.GetRequiredService<PadXEngine>());
         services.AddSingleton<IPadXConfigurationManager, PadXConfigurationManager>();
+        services.AddSingleton(new SetupState(Path.Combine(Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData), "PadX", "setup-complete")));
+        services.AddSingleton<TouchMonitor>();
+        services.AddSingleton<TestTouchpadViewModel>();
         services.AddSingleton<DashboardViewModel>();
         services.AddSingleton<ReaderDiagnosticBuffer>();
         services.AddSingleton<IReaderProcessManager>(provider => new ReaderProcessManager(
             () => ReaderProcessManager.Locate(AppContext.BaseDirectory, File.Exists),
-            path => new ReaderChildProcess(path, provider.GetRequiredService<ReaderDiagnosticBuffer>()),
+            path => new ReaderChildProcess(path, provider.GetRequiredService<ReaderDiagnosticBuffer>(), provider.GetRequiredService<TouchMonitor>()),
             TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5)));
         services.AddSingleton<ReaderControlsViewModel>();
         services.AddSingleton<ConfigurationApplication>();

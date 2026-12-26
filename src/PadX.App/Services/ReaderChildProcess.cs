@@ -6,6 +6,7 @@ namespace PadX.App.Services;
 internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IReaderConfigurationChannel
 {
     private readonly Process process;
+    private readonly IDisposable? touchPipe;
     private readonly ReaderDiagnosticBuffer diagnostics;
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? lastError;
@@ -20,7 +21,7 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
     public string? PauseReason => Volatile.Read(ref pauseReason);
     public event Action? RuntimeChanged;
 
-    public ReaderChildProcess(string executable, ReaderDiagnosticBuffer diagnostics)
+    public ReaderChildProcess(string executable, ReaderDiagnosticBuffer diagnostics, TouchMonitor? monitor = null)
     {
         this.diagnostics = diagnostics;
         var start = new ProcessStartInfo(executable)
@@ -33,7 +34,10 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
             CreateNoWindow = true
         };
         start.ArgumentList.Add("desktop-control-v1");
-        process = Process.Start(start) ?? throw new InvalidOperationException("Could not launch PadX Reader.");
+        try { touchPipe = monitor?.Attach(start); }
+        catch (Exception error) { diagnostics.Append("desktop", "Touch diagnostics unavailable. " + error.Message); }
+        try { process = Process.Start(start) ?? throw new InvalidOperationException("Could not launch PadX Reader."); }
+        catch { touchPipe?.Dispose(); throw; }
         diagnostics.Append("desktop", $"Started Reader PID {process.Id}.");
         Exit = ObserveAsync();
     }
@@ -118,5 +122,9 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
         catch (InvalidOperationException) when (process.HasExited) { }
     }
 
-    public void Dispose() => process.Dispose();
+    public void Dispose()
+    {
+        touchPipe?.Dispose();
+        process.Dispose();
+    }
 }

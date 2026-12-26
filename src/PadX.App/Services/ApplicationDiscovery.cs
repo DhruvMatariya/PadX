@@ -5,8 +5,12 @@ namespace PadX.App.Services;
 internal sealed record DiscoveredApplication(string Name, string Executable, string Path, string Source, object? Icon)
 {
     public string Label => $"{Name} · {Executable}";
-    public string Identity => Path;
-    public string Description => $"{Executable} · {Source}";
+    public string? ApplicationId { get; init; }
+    public bool CanMatch => ApplicationId == null ? ConfigurationValidator.IsExecutableName(Executable)
+        : ConfigurationValidator.IsPackageApplicationId(ApplicationId);
+    public string Identity => ApplicationId ?? (Path.Length > 0 ? Path : Name);
+    public string Description => !CanMatch ? "Windows did not provide a usable application identity" :
+        ApplicationId != null ? $"Store app · {ApplicationId}" : $"{Executable} · {Source}";
 }
 
 internal interface IApplicationDiscovery
@@ -19,6 +23,16 @@ internal sealed record ApplicationCandidate(string Path, string Source, string? 
 
 internal static class ApplicationCatalog
 {
+    public static IReadOnlyList<DiscoveredApplication> Merge(IEnumerable<DiscoveredApplication> desktop,
+        IEnumerable<DiscoveredApplication> packaged)
+    {
+        var packages = packaged.DistinctBy(app => app.Identity, StringComparer.OrdinalIgnoreCase).ToArray();
+        var paths = packages.Where(app => app.CanMatch && Path.IsPathFullyQualified(app.Path))
+            .Select(app => app.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return packages.Concat(desktop.Where(app => !paths.Contains(app.Path)))
+            .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
     public static void AddShortcuts(List<ApplicationCandidate> candidates, string directory, string source, CancellationToken token)
     {
         if (directory.Length == 0)

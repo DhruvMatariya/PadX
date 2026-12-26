@@ -27,7 +27,7 @@
                           SelectedValue="{Binding Profiles.SelectedId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
                           AutomationProperties.Name="Zone editing profile" MaxWidth="420" HorizontalAlignment="Stretch"
                           Margin="0,4,0,8" />
-                <TextBlock Text="{Binding ActiveStatus}" Style="{StaticResource BodySecondary}" Margin="0,3,0,0" />
+
                 <TextBlock Text="{Binding DraftStatus}" Foreground="{StaticResource AccentBrush}" Margin="0,4,0,0"
                            TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}"
@@ -36,7 +36,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Margin="0,4,0,0">
-                                <Run Text="{Binding Path, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Message, Mode=OneWay}" />
+                                <Run Text="{Binding Message, Mode=OneWay}" />
                             </TextBlock>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -49,11 +49,11 @@
             <Button Margin="0,0,8,8" Content="Delete Zone" Command="{Binding DeleteZoneCommand}" Style="{StaticResource DestructiveButton}" />
             <Button Margin="0,0,8,8" Content="Restore Default Zones" Command="{Binding RestoreDefaultZonesCommand}"
                     Style="{StaticResource DestructiveButton}" />
-            <Button Margin="0,0,8,8" Content="Apply, Save &amp; Sync" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" />
+            <Button Margin="0,0,8,8" Content="Apply and Save" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" />
         </WrapPanel>
 
         <WrapPanel Margin="0,0,0,8">
-            <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" Margin="0,0,8,4" />
+<Button Content="Configure gestures" Command="{Binding DataContext.OpenGesturesCommand, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource DarkButton}" Margin="0,4,8,4" />
             <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}" Style="{StaticResource DarkButton}" />
         </WrapPanel>
         <Button Content="Load Active Layout" Command="{Binding LoadActiveLayoutCommand}" Style="{StaticResource DarkButton}"
@@ -153,7 +153,8 @@
                                      AutomationProperties.Name="Zone name" />
                             <CheckBox Style="{StaticResource DarkCheckBox}" Content="Enabled" IsChecked="{Binding Enabled}"
                                       Margin="0,0,0,10" />
-                            <TextBlock Text="Geometry (0–1)" Style="{StaticResource BodySecondary}" />
+                            <Expander Style="{StaticResource DarkExpander}" Header="Precise position">
+                            <StackPanel>
                             <UniformGrid Columns="2" Margin="0,5,0,0">
                                 <StackPanel>
                                     <TextBlock Text="X" Style="{StaticResource BodySecondary}" />
@@ -176,6 +177,7 @@
                                              AutomationProperties.Name="Zone height" />
                                 </StackPanel>
                             </UniformGrid>
+                            </StackPanel></Expander>
                             <TextBlock Text="{Binding GeometryError}" Style="{StaticResource BodySecondary}"
                                        Foreground="{StaticResource WarningBrush}" />
                         </StackPanel>

@@ -421,6 +421,50 @@ public sealed class ConfigurationExecutionTests
             Assert.Contains(ConfigurationValidator.Validate(RightBindings(invalid)), error => error.Path.EndsWith(".operation"));
     }
 
+    [Fact]
+    public async Task ConfigurationPreviewIsLatchedUntilReleaseAndNeverExecutesThePreviewedAction()
+    {
+        var hardware = new Hardware();
+        await using var runner = hardware.CreateRunner();
+        var engine = new PadXEngine(PadXConfiguration.CreateDefault(), runner);
+        engine.RequestPreview(true);
+        Assert.True(engine.PreviewReady);
+        engine.ProcessFrame(Frame(0, .1, .6));
+        Assert.Equal("left", engine.ContactState.Landing);
+        engine.RequestPreview(false);
+        engine.ProcessFrame(Frame(20, .1, .55));
+        engine.ProcessFrame(Frame(40, .1, .51));
+        engine.ProcessFrame(Frame(60, .1, .51, false));
+        Slide(engine, 120, .9);
+        Assert.Equal(("volume", 60), await hardware.NextWrite());
+        engine.ProcessFrame(Frame(200, .1, .6));
+        engine.ProcessFrame(new(Start.AddMilliseconds(210), [new(1, .1, .6, true, true), new(2, .2, .6, true, true)]));
+        Assert.Equal("second finger", engine.ContactState.Cancellation);
+    }
+
+    [Fact]
+    public async Task HorizontalVolumeAndBrightnessAssignmentsStayIndependent()
+    {
+        var defaults = PadXConfiguration.CreateDefault();
+        var horizontal = new ZoneConfiguration(new("bar", 0, 0, 1, .2), "Bar",
+        [
+            new(GestureKind.Slide, new("volume")) { Direction = GestureDirection.Left, Operation = LevelOperation.Decrease },
+            new(GestureKind.Slide, new("brightness")) { Direction = GestureDirection.Right, Operation = LevelOperation.Increase }
+        ]);
+        var hardware = new Hardware();
+        await using var runner = hardware.CreateRunner();
+        var engine = new PadXEngine(defaults with { DefaultProfile = defaults.DefaultProfile with { Zones = [horizontal] } }, runner);
+        foreach (var sign in new[] { -1, 1 })
+        {
+            var time = sign == -1 ? 0 : 100;
+            engine.ProcessFrame(Frame(time, .5, .1));
+            engine.ProcessFrame(Frame(time + 10, .5 + sign * .05, .1));
+            engine.ProcessFrame(Frame(time + 20, .5 + sign * .07, .1));
+            engine.ProcessFrame(Frame(time + 30, .5 + sign * .07, .1, false));
+            Assert.Equal(sign < 0 ? ("volume", 40) : ("brightness", 60), await hardware.NextWrite());
+        }
+    }
+
     private static PadXConfiguration RightBindings(params GestureBinding[] bindings)
     {
         var defaults = PadXConfiguration.CreateDefault();

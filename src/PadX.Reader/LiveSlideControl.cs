@@ -23,11 +23,13 @@ internal static class LiveSlideControl
         var version2 = path is null ? await LoadVersion2Async(managed) : null;
         await using var cursorLock = new WindowsCursorLock(Console.Error.WriteLine);
         await using var overlay = new LevelOverlayHost(Console.Error.WriteLine);
+        var history = new TouchHistory();
         await using var runner = new SlideActionRunner(WindowsLevelControls.CreateRegistry(Console.WriteLine),
-            error => Console.Error.WriteLine(error.Message), Console.Error.WriteLine, cursorLock, overlay.Publish);
+            error => { history.Add("Action failed · " + error.Message); Console.Error.WriteLine(error.Message); }, Console.Error.WriteLine, cursorLock, overlay.Publish);
         await using var foreground = managed || version2?.ApplicationProfiles.Any(profile => profile.Enabled) == true
             ? new WindowsForegroundApplication(Console.Error.WriteLine) : null;
         var engine = version1 is not null ? new PadXEngine(version1, runner) : new PadXEngine(version2!, runner, foreground);
+        await using var diagnostics = managed ? new DiagnosticPublisher(engine, runner, history) : null;
         engine.SetPaused(paused);
         if (practice)
             engine.SetPracticeMode(true);
@@ -66,9 +68,13 @@ internal static class LiveSlideControl
                         Console.WriteLine($"Using {source} for slide input.");
                     }
                     if (source == entry.DeviceId)
+                    {
                         engine.ProcessFrame(frame);
+                        diagnostics?.Frame(frame);
+                    }
                     break;
                 case "removed":
+                    diagnostics?.Device(entry.DeviceId, false);
                     if (source == entry.DeviceId)
                     {
                         engine.ResetInput();
@@ -79,7 +85,10 @@ internal static class LiveSlideControl
                     break;
                 case "loss":
                     if (entry.DeviceId is null || source == entry.DeviceId)
+                    {
                         engine.ProcessFrame(null);
+                        diagnostics?.Lost();
+                    }
                     print(entry);
                     break;
                 case "diagnostic":
@@ -89,6 +98,7 @@ internal static class LiveSlideControl
                     print(entry);
                     break;
                 case "device":
+                    diagnostics?.Device(entry.DeviceId, entry.Device?.Layout != null);
                     print(entry);
                     break;
             }

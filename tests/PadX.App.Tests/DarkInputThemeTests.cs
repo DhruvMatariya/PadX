@@ -13,6 +13,7 @@ public sealed class DarkInputThemeTests
     [InlineData("ZoneEditorView", 6)]
     [InlineData("GesturesView", 14)]
     [InlineData("ApplicationProfilesView", 3)]
+    [InlineData("TestTouchpadView", 4)]
     [InlineData("SettingsView", 0)]
     public void PageInputsOptInToDarkTemplates(string page, int minimumInputs)
     {
@@ -63,6 +64,7 @@ public sealed class DarkInputThemeTests
     [InlineData("ApplicationProfilesView")]
     [InlineData("SettingsView")]
     [InlineData("ConfigurationDialog")]
+    [InlineData("TestTouchpadView")]
     public void ButtonsAndExpandersUseSharedTemplates(string view)
     {
         var document = Load(view);

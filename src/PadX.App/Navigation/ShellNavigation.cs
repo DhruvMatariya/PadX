@@ -17,21 +17,39 @@ internal sealed class ShellNavigation : ObservableObject
     private string? lastEditedProfile;
 
     public ShellNavigation(DashboardViewModel dashboard, ZoneEditorViewModel zones, GesturesViewModel gestures,
-        ApplicationProfilesViewModel profiles, SettingsViewModel settings)
+        ApplicationProfilesViewModel profiles, SettingsViewModel settings, TestTouchpadViewModel? test = null)
     {
-        Destinations = Array.AsReadOnly<NavigationItem>(
+        Test = test;
+        List<NavigationItem> pages =
         [
             new("Dashboard", "\uE80F", dashboard),
             new("Zone Editor", "\uE740", zones),
             new("Gestures & Actions", "\uE7BA", gestures),
             new("Application Profiles", "\uE716", profiles),
             new("Settings", "\uE713", settings)
-        ]);
+        ];
+        if (test != null)
+            pages.Add(new("Test Touchpad", "\uE9A1", test));
+        Destinations = pages.AsReadOnly();
         selected = Destinations[0];
+        OpenTestCommand = new RelayCommand(() => Selected = pages.Last(), () => test != null);
+        OpenProfilesCommand = new RelayCommand(() => Selected = pages[3]);
+        OpenGesturesCommand = new RelayCommand(() =>
+        {
+            var zone = selected.Page == zones ? zones.SelectedZone?.Geometry.Id : null;
+            Selected = pages[2];
+            if (zone != null && zones.Profiles.SelectedId == gestures.Profiles.SelectedId &&
+                gestures.Preview.Zones.FirstOrDefault(item => item.Geometry.Id == zone) is { } target)
+                gestures.Preview.SelectedZone = target;
+        });
         OpenZoneEditorCommand = new RelayCommand(() => Selected = Destinations[1]);
     }
 
     public IReadOnlyList<NavigationItem> Destinations { get; }
+    public TestTouchpadViewModel? Test { get; }
+    public IRelayCommand OpenGesturesCommand { get; }
+    public IRelayCommand OpenTestCommand { get; }
+    public IRelayCommand OpenProfilesCommand { get; }
     public IRelayCommand OpenZoneEditorCommand { get; }
 
     public NavigationItem Selected
@@ -42,6 +60,8 @@ internal sealed class ShellNavigation : ObservableObject
             if (!Destinations.Contains(value) || value == selected)
                 return;
 
+            if (selected.Page == Test && Test != null)
+                Test.ConfigurationTest = false;
             lastEditedProfile = selected.Page switch
             {
                 ZoneEditorViewModel editor => editor.Profiles.SelectedId,

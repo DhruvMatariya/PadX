@@ -54,7 +54,12 @@ public sealed record ProfileConfiguration(string Id, string DisplayName, IReadOn
 }
 
 /// <summary>Matches an executable basename, case-insensitively, for example editor.exe.</summary>
-public sealed record ApplicationMatchRule(string ProcessName);
+public sealed record ApplicationMatchRule(string? ProcessName = null)
+{
+    public string? ApplicationId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Identity => ApplicationId ?? ProcessName ?? "";
+}
 
 public sealed record ZoneConfiguration(Zone Geometry, string DisplayName, IReadOnlyList<GestureBinding> Bindings)
 {

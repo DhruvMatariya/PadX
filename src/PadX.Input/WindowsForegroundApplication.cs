@@ -28,19 +28,21 @@ public sealed partial class WindowsForegroundApplication : IForegroundApplicatio
         new Thread(Run) { IsBackground = true, Name = "PadX foreground application" }.Start();
     }
 
-    public string? GetForegroundExecutable()
+    public string? GetForegroundExecutable() => GetIdentity().Executable;
+
+    public (string? Executable, string? ApplicationId) GetIdentity()
     {
         if (Volatile.Read(ref stopping) != 0)
-            return null;
+            return default;
 
         var identity = ReadForeground();
         var snapshot = Volatile.Read(ref current);
         if (snapshot is not null && snapshot.Identity == identity)
-            return snapshot.Executable;
+            return (snapshot.Executable, snapshot.ApplicationId);
 
         if (identity is not null)
             QueueRefresh();
-        return null;
+        return default;
     }
 
     public ValueTask DisposeAsync()
@@ -134,14 +136,21 @@ public sealed partial class WindowsForegroundApplication : IForegroundApplicatio
 
         Volatile.Write(ref current, null);
         using var process = OpenProcess(QueryLimitedInformation | Synchronize, false, identity.ProcessId);
-        if (process.IsInvalid || ReadExecutableName(process) is not { } executable)
+        if (process.IsInvalid)
+            return;
+        var executable = ReadExecutableName(process);
+        var buffer = new char[130];
+        var length = (uint)buffer.Length;
+        var appId = GetApplicationUserModelId(process, ref length, buffer) == 0 && length > 1
+            ? new string(buffer, 0, (int)length - 1) : null;
+        if (appId == null && executable == null)
             return;
 
         // Check both identities after the query. Never publish a result for a window that lost focus
         // or a process that exited while the executable path was being read.
         if (ReadForeground() == identity && WaitForSingleObject(process, 0) == WaitTimeout &&
             Volatile.Read(ref stopping) == 0)
-            Volatile.Write(ref current, new Snapshot(identity, executable));
+            Volatile.Write(ref current, new Snapshot(identity, executable, appId));
     }
 
     private static ForegroundIdentity? ReadForeground()
@@ -177,7 +186,10 @@ public sealed partial class WindowsForegroundApplication : IForegroundApplicatio
     }
 
     private readonly record struct ForegroundIdentity(nint Window, uint ProcessId);
-    private sealed record Snapshot(ForegroundIdentity Identity, string Executable);
+    private sealed record Snapshot(ForegroundIdentity Identity, string? Executable, string? ApplicationId);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetApplicationUserModelId(SafeProcessHandle process, ref uint length, [Out] char[] id);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate void WinEventProcedure(nint hook, uint eventType, nint window, int objectId, int childId,

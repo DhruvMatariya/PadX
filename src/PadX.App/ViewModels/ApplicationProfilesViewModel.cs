@@ -5,6 +5,8 @@ using PadX.Core.Configuration;
 
 namespace PadX.App.ViewModels;
 
+internal sealed record AssignedApplication(ApplicationMatchRule Rule, string Name);
+
 internal sealed class ProfileListItem(ProfileConfiguration profile, bool fallback = false) : ObservableObject
 {
     public ProfileConfiguration Profile { get; private set; } = profile;
@@ -67,9 +69,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
 
     private void EnsureDiscovery()
     {
-        SelectedApplication = null;
-        Search = "";
-        if (CanEdit && discovery != null && !loaded && !Loading)
+        if (discovery != null && !loaded && !Loading)
             RefreshApplicationsCommand.Execute(null);
     }
 
@@ -85,6 +85,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         try
         {
             catalog = await discovery.DiscoverAsync(token);
+            OnPropertyChanged(nameof(AssignedApps));
             loaded = true;
             Filter();
         }
@@ -118,7 +119,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     [RelayCommand]
     private void ClearSelection() => SelectedApplication = null;
 
-    private bool CanAssign() => CanModify() && SelectedApplication != null;
+    private bool CanAssign() => CanModify() && SelectedApplication is { CanMatch: true };
 
     partial void OnSelectedApplicationChanged(DiscoveredApplication? value) =>
         AssignApplicationCommand.NotifyCanExecuteChanged();
@@ -154,7 +155,18 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             RuleError = "Add or clear the typed executable name first.";
             return;
         }
-        AddExecutable(app.Executable);
+        if (app.ApplicationId is { } id)
+        {
+            if (Profiles.FirstOrDefault(item => HasRule(item, id)) is { } owner)
+            {
+                RuleError = $"Already assigned to {owner.Profile.DisplayName}.";
+                return;
+            }
+            RuleError = null;
+            UpdateSelected(SelectedProfile!.Profile with { ApplicationRules = [.. Rules, new() { ApplicationId = id }] });
+        }
+        else
+            AddExecutable(app.Executable);
         if (RuleError == null)
         {
             SelectedApplication = null;
@@ -170,7 +182,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     public bool HasApplicationProfiles => Profiles.Count > 1;
     public string DraftStatus => saving ? "Saving and synchronizing…" :
         HasConflict ? "The active configuration changed. Reload active profiles to continue." :
-        IsDirty ? "Unapplied profile changes" : "Profiles match the active configuration";
+        IsDirty ? "Unapplied profile changes" : "Profiles saved";
 
     public ProfileListItem? SelectedProfile
     {
@@ -209,9 +221,13 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     public string? NameError => SelectedProfile is { IsFallback: false } && string.IsNullOrWhiteSpace(DisplayName)
         ? "Enter a profile name." : null;
     public string? RulesError => SelectedProfile is { IsFallback: false } && Rules.Count == 0
-        ? "Add at least one executable name." : null;
+        ? "Choose at least one app." : null;
 
     public IReadOnlyList<ApplicationMatchRule> Rules => SelectedProfile?.Profile.ApplicationRules ?? [];
+    public IEnumerable<AssignedApplication> AssignedApps => Rules.Select(rule =>
+        new AssignedApplication(rule, catalog.FirstOrDefault(app => string.Equals(app.ApplicationId ?? app.Executable,
+            rule.Identity, StringComparison.OrdinalIgnoreCase))?.Name ?? rule.Identity));
+
     public string RuleText
     {
         get => SelectedProfile?.PendingRule ?? "";
@@ -227,11 +243,11 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     }
 
     public string? MatchOrderNotice => SelectedProfile is { IsFallback: false } item
-        ? Rules.Select(rule => rule.ProcessName)
+        ? Rules.Select(rule => rule.Identity)
             .Where(name => Profiles.Count(profile => HasRule(profile, name)) > 1)
             .Select(name =>
             {
-                var winner = ApplicationProfileResolver.Resolve(Draft(), name);
+                var winner = ApplicationProfileResolver.Resolve(Draft(), name, name);
                 return winner.Id == baseline.DefaultProfile.Id ? $"{name} currently uses the default fallback." :
                     $"{name} also appears in another profile. {winner.DisplayName} wins in this draft.";
             })
@@ -240,6 +256,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
 
     internal void FollowProfile(string? id)
     {
+        EnsureDiscovery();
         if (!IsDirty && !HasConflict)
             SelectedProfile = Profiles.FirstOrDefault(item => item.Profile.Id == id);
     }
@@ -264,7 +281,12 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             baseline.DefaultProfile.Zones));
         Profiles = [.. Profiles, created];
         SelectedProfile = created;
-        Message = "Name the profile and add at least one executable before applying. Its starting layout comes from the default profile.";
+        if (SelectedApplication is { CanMatch: true } app)
+        {
+            DisplayName = app.Name;
+            Assign(app);
+        }
+        Message = "Choose apps and save this profile before configuring gestures.";
     }
 
     [RelayCommand(CanExecute = nameof(CanModify))]
@@ -373,13 +395,14 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         OnPropertyChanged(nameof(Enabled));
         OnPropertyChanged(nameof(IsFallback));
         OnPropertyChanged(nameof(Rules));
+        OnPropertyChanged(nameof(AssignedApps));
         OnPropertyChanged(nameof(RuleText));
         OnPropertyChanged(nameof(NameError));
         OnPropertyChanged(nameof(RulesError));
     }
 
     private static bool HasRule(ProfileListItem item, string name) => item.Profile.ApplicationRules
-        .Any(rule => string.Equals(rule.ProcessName, name, StringComparison.OrdinalIgnoreCase));
+        .Any(rule => string.Equals(rule.Identity, name, StringComparison.OrdinalIgnoreCase));
 
     private PadXConfiguration Draft() => baseline with
     {
@@ -439,7 +462,6 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         HasConflict = false;
         RuleError = null;
         NotifySelection();
-        EnsureDiscovery();
         Refresh();
     }
 

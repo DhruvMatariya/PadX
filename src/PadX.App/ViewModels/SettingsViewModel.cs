@@ -127,7 +127,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
         SetFields(PadXConfiguration.CreateDefault().Global);
         Refresh();
-        Message = "Global defaults are in the draft. Use Apply, Save & Sync to keep them.";
+        Message = "Global defaults are in the draft. Use Apply and Save to keep them.";
     }
 
     private void OnConfigurationChanged(object? sender, PadXConfiguration ignored) => dispatcher.Post(() =>

@@ -13,6 +13,8 @@ public sealed class GestureRecognizer
     private DateTimeOffset? lastTimestamp;
     private DateTimeOffset? lastFrameAt;
 
+    internal string? DiagnosticReason { get; private set; }
+    internal string? LandingZone => active?.Zone.Id;
     internal bool IsSlideActive => active?.Phase == Phase.SlideLocked;
     internal bool SlideCompleted { get; private set; }
     internal double SlideLockDistance => thresholds.SlideMinMovement;
@@ -52,6 +54,7 @@ public sealed class GestureRecognizer
         Func<(IReadOnlyList<Zone> Zones, Profile Profile)>? selectLandingContext)
     {
         SlideCompleted = false;
+        DiagnosticReason = null;
         CancellationReason = null;
         if (frame?.Contacts is null || frame.Timestamp < lastTimestamp)
         {
@@ -112,7 +115,10 @@ public sealed class GestureRecognizer
             else if (down is null && release is { } up)
                 Finish(tracking, up, now, events);
             else
+            {
+                DiagnosticReason = "contact lost or replaced";
                 Cancel(events, down is not null);
+            }
         }
         else if (down is { } landing && !previousDownIds.Contains(landing.Id))
         {
@@ -157,6 +163,7 @@ public sealed class GestureRecognizer
             landing.Y >= zone.Y && landing.Y <= zone.Y + zone.Height);
         if (zone is null)
         {
+            DiagnosticReason = "outside the enabled zones";
             Cancel(events, fingersStillDown: true);
             return;
         }
@@ -184,6 +191,7 @@ public sealed class GestureRecognizer
         if (Math.Abs(cross) >= thresholds.SlideMaxCrossAxisMovement ||
             (Math.Abs(along) >= thresholds.SlideMinMovement && Math.Abs(cross) > Math.Abs(along)))
         {
+            DiagnosticReason = "sideways movement";
             Cancel(events, fingersStillDown: true);
             return;
         }

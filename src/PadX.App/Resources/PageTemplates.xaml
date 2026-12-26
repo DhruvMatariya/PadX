@@ -17,4 +17,7 @@
     <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
         <views:SettingsView />
     </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:TestTouchpadViewModel}">
+        <views:TestTouchpadView />
+    </DataTemplate>
 </ResourceDictionary>

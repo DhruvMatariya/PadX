@@ -9,6 +9,48 @@
         <TextBlock Text="Use different zones and gestures depending on which application is in the foreground."
                    Style="{StaticResource BodySecondary}" Margin="0,6,0,16" />
 
+        <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
+                    <TextBlock Text="Find an application" Style="{StaticResource SectionTitle}" Margin="0,12,0,6" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Clear search" Command="{Binding ClearSearchCommand}"
+                                Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
+                        <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
+                                 AutomationProperties.Name="Search applications by name or executable"
+                                 Style="{StaticResource DarkTextInput}" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding DiscoveryStatus}" Style="{StaticResource BodySecondary}" Margin="0,5"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Text="{Binding DiscoveryError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+                    <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedApplication, Mode=TwoWay}"
+                             AutomationProperties.Name="Installed applications" MaxHeight="194" Background="Transparent"
+                             BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ItemContainerStyle="{StaticResource SidebarItem}">
+                        <ListBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding AssignApplicationCommand}" />
+                        </ListBox.InputBindings>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel ToolTip="{Binding Path}">
+                                    <Image Source="{Binding Icon}" Width="28" Height="28" Margin="0,0,12,0" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource BodySecondary}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="Add selected app" Command="{Binding AssignApplicationCommand}"
+                                Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
+                        <Button Content="Clear selection" Command="{Binding ClearSelectionCommand}"
+                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                        <Button Content="Refresh" Command="{Binding RefreshApplicationsCommand}"
+                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                    </WrapPanel>
+            <TextBlock Text="{Binding SelectedApplication.Name, StringFormat='Selected · {0}'}" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap"/>
+            <TextBlock Text="Select an app, then create a profile or choose an existing profile and add the app." Style="{StaticResource BodySecondary}"/>
+        </StackPanel></Border>
         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
             <StackPanel>
                 <TextBlock Text="Profiles" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
@@ -72,61 +114,23 @@
                     <TextBlock Text="{Binding NameError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
                     <CheckBox Content="Enabled" IsChecked="{Binding Enabled}" Style="{StaticResource DarkCheckBox}" Margin="0,8,0,14" />
                     <TextBlock Text="Assigned applications" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Text="Add one or more apps. PadX matches executable names regardless of case. All tabs in a browser share its profile."
+                    <TextBlock Text="Add one or more apps. All tabs in a browser share its profile."
                                Style="{StaticResource BodySecondary}" Margin="0,4,0,8" />
-                    <ItemsControl ItemsSource="{Binding Rules}">
+                    <ItemsControl ItemsSource="{Binding AssignedApps}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <DockPanel Margin="0,0,0,6">
                                     <Button Content="Remove" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
-                                            Command="{Binding DataContext.RemoveRuleCommand, ElementName=Page}" CommandParameter="{Binding}"
-                                            AutomationProperties.Name="{Binding ProcessName, StringFormat='Remove {0}'}" Margin="12,0,0,0" />
-                                    <TextBlock Text="{Binding ProcessName}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                            Command="{Binding DataContext.RemoveRuleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Rule}"
+                                            AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" Margin="12,0,0,0" />
+                                    <TextBlock Text="{Binding Name}" ToolTip="{Binding Rule.Identity}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </DockPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="Find an application" Style="{StaticResource SectionTitle}" Margin="0,12,0,6" />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Clear search" Command="{Binding ClearSearchCommand}"
-                                Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
-                        <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
-                                 AutomationProperties.Name="Search applications by name or executable"
-                                 Style="{StaticResource DarkTextInput}" />
-                    </DockPanel>
-                    <TextBlock Text="{Binding DiscoveryStatus}" Style="{StaticResource BodySecondary}" Margin="0,5"
-                               AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="{Binding DiscoveryError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
-                    <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedApplication, Mode=TwoWay}"
-                             AutomationProperties.Name="Installed applications" MaxHeight="194" Background="Transparent"
-                             BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             ItemContainerStyle="{StaticResource SidebarItem}">
-                        <ListBox.InputBindings>
-                            <KeyBinding Key="Enter" Command="{Binding AssignApplicationCommand}" />
-                        </ListBox.InputBindings>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <DockPanel ToolTip="{Binding Path}">
-                                    <Image Source="{Binding Icon}" Width="28" Height="28" Margin="0,0,12,0" />
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding Description}" Style="{StaticResource BodySecondary}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </DockPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <WrapPanel Margin="0,8,0,0">
-                        <Button Content="Add selected app" Command="{Binding AssignApplicationCommand}"
-                                Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
-                        <Button Content="Clear selection" Command="{Binding ClearSelectionCommand}"
+                    <Expander Header="Advanced · portable apps" Style="{StaticResource DarkExpander}"><StackPanel>                        <Button Content="Browse for executable…" Command="{Binding BrowseApplicationCommand}"
                                 Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                        <Button Content="Browse for executable…" Command="{Binding BrowseApplicationCommand}"
-                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                        <Button Content="Refresh" Command="{Binding RefreshApplicationsCommand}"
-                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                    </WrapPanel>
-                    <Expander Header="Enter an executable name manually" Style="{StaticResource DarkExpander}">
+
                     <DockPanel Margin="0,4,0,0">
                         <Button DockPanel.Dock="Right" Content="Add Rule" Command="{Binding AddRuleCommand}"
                                 Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
@@ -137,7 +141,7 @@
                             </TextBox.InputBindings>
                         </TextBox>
                     </DockPanel>
-                    </Expander>
+                    </StackPanel></Expander>
                     <TextBlock Text="{Binding RuleError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" />
                     <TextBlock Text="{Binding RulesError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
@@ -161,14 +165,14 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <WrapPanel>
-                    <Button Content="Apply, Save &amp; Sync" Command="{Binding ApplyChangesCommand}"
+                    <Button Content="Apply and Save" Command="{Binding ApplyChangesCommand}"
                             Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
                     <Button Content="Reload Active Profiles" Command="{Binding ReloadActiveProfilesCommand}"
                             Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
                     <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}"
                             Style="{StaticResource DarkButton}" Margin="0,0,0,6" />
                 </WrapPanel>
-                <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
+<Button Content="Configure gestures" Command="{Binding DataContext.OpenGesturesCommand, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource DarkButton}" Margin="0,4,8,4" />
                 <TextBlock Text="{Binding Reader.SyncMessage}" Style="{StaticResource BodySecondary}" />
             </StackPanel>
         </Border>

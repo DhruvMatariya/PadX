@@ -81,6 +81,12 @@ public static class ConfigurationValidator
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < rules.Count; i++)
         {
+            if (rules[i]?.ApplicationId is { } id)
+            {
+                if (rules[i].ProcessName != null || !IsPackageApplicationId(id) || !names.Add(id))
+                    errors.Add(new($"{path}[{i}].applicationId", "Invalid or duplicate packaged application."));
+                continue;
+            }
             var name = rules[i]?.ProcessName;
             var namePath = $"{path}[{i}].processName";
             if (!IsExecutableName(name))
@@ -89,6 +95,9 @@ public static class ConfigurationValidator
                 errors.Add(new(namePath, "This executable is already listed in the profile."));
         }
     }
+
+    public static bool IsPackageApplicationId(string? id) => id is { Length: <= 128 } &&
+        System.Text.RegularExpressions.Regex.IsMatch(id, @"^[A-Za-z0-9.-]+_[A-Za-z0-9]{13}![A-Za-z0-9.-]+\z");
 
     /// <summary>Checks whether a name can be used as an exact executable matching rule.</summary>
     public static bool IsExecutableName(string? name) =>

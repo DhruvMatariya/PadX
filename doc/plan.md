@@ -333,6 +333,16 @@ The application picker gathers user and common Start Menu shortcuts, App Paths a
 
 V2 directional volume and brightness slide bindings accept an optional `operation` of `increase` or `decrease`. Omission retains Left/Up increase and Right/Down decrease. Shared bindings omit the field. The resolver fixes the multiplier when the slide locks. The runner applies it once to signed movement before scaling and coalescing. Reversals stay on the locked action. Live updates use the same full snapshot and acknowledgement channel. Older strict Readers reject the added field, so distribute the bundled pair together.
 
+### Milestone 6H — Application identity and live diagnostics
+
+The desktop asynchronously enumerates Shell AppsFolder alongside the classic sources. A packaged entry uses the family and application ID from Windows, deduplicated case-insensitively. V2 rules contain either `processName` or `applicationId`. Older executable-only documents remain valid. Older strict binaries cannot interpret the added field. The foreground worker queries the process application user model ID and image basename together and publishes a single cache entry after verifying the foreground window. The first enabled profile matching either identity wins. An inaccessible identity falls back to the remaining available information. Hosted apps may be unidentifiable. Shell icons and target paths are best effort.
+
+The new page observes the existing managed Reader via a unique current-user duplex named pipe passed to the child at launch. The configuration and shutdown streams remain independent. The input callback replaces a single sample and records transitions in a 32-entry drop-oldest buffer. A worker maps the latest sample against its captured profile, serializes at most about 30 packets per second and waits for the desktop response. The desktop awaits a Dispatcher update before replying, rejects old timestamps and sessions, and retains 50 recent events and 12 positions per finger. A stale sample clears indicators. Transient positions may be skipped. No contact history is saved to disk.
+
+The response requests live or preview behavior. Reader latches preview alongside practice mode at the next contact boundary and confirms readiness separately. A held contact finishes under the original policy. Closing the diagnostic channel releases the request. The prediction controls read the applied V2 snapshot and have no action runner. The desktop setup marker lives under local application data, separately from configuration and recovery. The directional editor hides legacy shared rows while retaining their fallback, disabled and explicit suppression semantics.
+
+[Implementation status and Windows checklist](windows-6h.md)
+
 ## Initial frontend prompt for Codex
 
 > Read this guide. Create IEdgePadEngine, its data types and a FakeEngine that emits sample touches. Then build EdgePad.App in WPF with MVVM: the editor screen, settings screen and tray menu, using only the interface. Keep styles in one resource dictionary so they are easy to change.

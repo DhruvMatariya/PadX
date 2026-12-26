@@ -1,4 +1,7 @@
 using System.Threading.Channels;
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text.Json;
 using PadX.App.Navigation;
 using PadX.App.Services;
 using PadX.App.ViewModels;
@@ -514,6 +517,108 @@ public sealed class LiveConfigurationTests
         await page.ApplyChangesCommand.ExecuteAsync(null);
         Assert.False(page.IsDirty);
         return id;
+    }
+
+    [Fact]
+    public async Task PackageWithoutExecutableCanBeDiscoveredAssignedSavedAndMatched()
+    {
+        await using var fixture = new Fixture();
+        const string id = "Example.Messaging_123456789abcd!App";
+        var store = new DiscoveredApplication("Messaging", "", id, "Windows apps", null) { ApplicationId = id };
+        var missing = new DiscoveredApplication("Unavailable", "", "broken", "Windows apps", null);
+        var apps = ApplicationCatalog.Merge([], [store, missing, store with { ApplicationId = id.ToLowerInvariant() }]);
+        Assert.Equal(2, apps.Count);
+        Assert.False(missing.CanMatch);
+        fixture.Profiles.SelectedApplication = store;
+        fixture.Profiles.CreateProfileCommand.Execute(null);
+        await fixture.Profiles.ApplyChangesCommand.ExecuteAsync(null);
+        var saved = (await fixture.Storage.LoadAsync()).Configuration!;
+        Assert.Equal("Messaging", ApplicationProfileResolver.Resolve(saved, null, id.ToLowerInvariant()).DisplayName);
+        Assert.Same(saved.DefaultProfile, ApplicationProfileResolver.Resolve(saved, "host.exe", id + "2"));
+        var rule = Assert.Single(Assert.Single(saved.ApplicationProfiles).ApplicationRules);
+        Assert.Equal(id, rule.ApplicationId);
+        Assert.Null(rule.ProcessName);
+        Assert.False(ConfigurationValidator.IsPackageApplicationId("invalid!App"));
+    }
+
+    [Fact]
+    public async Task SetupMarkerIsIndependentAndDirectionsExcludeTheLegacySharedRow()
+    {
+        await using var fixture = new Fixture();
+        var state = new SetupState(Path.Combine(fixture.DirectoryPath, "setup"));
+        var original = fixture.Manager.GetCurrent();
+        var monitor = new TouchMonitor(new InlineDispatcher());
+        using var page = new TestTouchpadViewModel(monitor, fixture.Manager, new InlineDispatcher(), fixture.Controls, state);
+        Assert.True(page.ShowSetup);
+        page.DismissSetupCommand.Execute(null);
+        Assert.True(new SetupState(Path.Combine(fixture.DirectoryPath, "setup")).Completed);
+        Assert.Same(original, fixture.Manager.GetCurrent());
+        Assert.Equal(ConfigurationStatus.NotFound, (await fixture.Storage.LoadAsync()).Status);
+        Assert.DoesNotContain(fixture.Editor.VisibleBindings, row => row.Gesture == GestureKind.Slide &&
+            row.Direction == GestureDirection.None);
+        Assert.Contains("brightness", page.Prediction);
+        Assert.False(fixture.Editor.IsDirty);
+    }
+
+    [Fact]
+    public async Task DiagnosticsCoalesceBoundHistoryAndRecoverAcrossPipeSessions()
+    {
+        await using var fixture = new Fixture();
+        var dispatcher = new InlineDispatcher();
+        var monitor = new TouchMonitor(dispatcher);
+        var state = new SetupState(Path.Combine(fixture.DirectoryPath, "setup"));
+        using var page = new TestTouchpadViewModel(monitor, fixture.Manager, dispatcher, fixture.Controls, state);
+        page.ConfigurationTest = true;
+        var history = new TouchHistory();
+        for (int i = 0; i < 100; i++)
+            history.Add($"Event {i}");
+        var events = history.Drain();
+        Assert.Equal(TouchHistory.Capacity, events.Length);
+        Assert.Equal("Event 99", events.Last().Message);
+        for (int session = 0; session < 2; session++)
+        {
+            var start = new ProcessStartInfo();
+            using var server = monitor.Attach(start);
+            var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnPacket(TouchDiagnostics? packet)
+            {
+                if (packet == null)
+                    disconnected.TrySetResult();
+            }
+            monitor.Changed += OnPacket;
+            using (var client = new NamedPipeClientStream(".", start.Environment["PADX_TOUCH_PIPE"]!,
+                PipeDirection.InOut, PipeOptions.Asynchronous))
+            {
+                await client.ConnectAsync(3000);
+                using var writer = new StreamWriter(client) { AutoFlush = true };
+                async Task Send(TouchDiagnostics packet)
+                {
+                    await writer.WriteLineAsync(JsonSerializer.Serialize(packet));
+                    var reply = new byte[1];
+                    await client.ReadExactlyAsync(reply).AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+                    Assert.Equal(1, reply[0]);
+                }
+                var packet = new TouchDiagnostics(DateTimeOffset.UtcNow, true, "Editor",
+                    [new(42, -1, 2, "Edge")], "Slide Up detected", "Edge", "Preview", true, events);
+                await Send(packet);
+                Assert.Equal("Slide Up detected", page.Recognition);
+                Assert.True(page.PreviewReady);
+                var head = Assert.Single(page.Dots, dot => dot.IsHead);
+                Assert.Equal((0d, 328d), (head.Left, head.Top));
+                await Send(packet with { Time = packet.Time.AddSeconds(-4), Fingers = [] });
+                Assert.NotEmpty(page.Dots);
+                await Send(packet with { Time = DateTimeOffset.UtcNow, Fingers = [new(42, .2, .2, "Edge")] });
+                Assert.True(page.Dots.Count > 2);
+                await Send(packet with { Time = DateTimeOffset.UtcNow, Fingers = [] });
+                Assert.Empty(page.Dots);
+            }
+            await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            monitor.Changed -= OnPacket;
+            Assert.False(page.PreviewReady);
+        }
+        Assert.Equal(50, page.Events.Count);
+        page.Dispose();
+        Assert.False(monitor.Preview);
     }
 
     private sealed class Fixture : IAsyncDisposable

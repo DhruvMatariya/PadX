@@ -15,10 +15,8 @@
             <StackPanel>
                 <TextBlock Text="{Binding Status}" Style="{StaticResource SectionTitle}" />
                 <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" AutomationProperties.LiveSetting="Polite" />
-                <TextBlock Text="Apply saves settings and synchronizes the running Reader. New contacts use the updated configuration."
-                           Style="{StaticResource BodySecondary}" Margin="0,5,0,10" />
                 <WrapPanel>
-                    <Button Content="Apply, Save &amp; Sync" Command="{Binding ApplySettingsCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
+                    <Button Content="Apply and Save" Command="{Binding ApplySettingsCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
                     <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
                     <Button Content="Restore Global Defaults" Command="{Binding RestoreDefaultsCommand}" Style="{StaticResource DestructiveButton}" Margin="0,0,8,6" />
                 </WrapPanel>
@@ -41,6 +39,33 @@
                                Style="{StaticResource BodySecondary}" Margin="0,5,0,0" />
                 </StackPanel>
             </Border>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <TextBlock Text="Cursor Behavior" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Allow cursor lock during eligible slides" IsChecked="{Binding CursorLock}" />
+                    <TextBlock Text="Cursor movement is temporarily blocked during eligible slides. Individual bindings can opt out. Turning this off disables cursor locking for every binding."
+                               Style="{StaticResource BodySecondary}" Margin="0,5,0,0" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <TextBlock Text="Fullscreen Behavior" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Pause new gestures in fullscreen apps" IsChecked="{Binding PauseFullscreen}" />
+                    <TextBlock Text="An active gesture can finish. New gestures resume after fullscreen ends and the touchpad is clear."
+                               Style="{StaticResource BodySecondary}" Margin="0,5,0,0" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <TextBlock Text="Reader &amp; Startup" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Start Reader when PadX opens" IsChecked="{Binding StartReader}" />
+                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Open PadX minimized" IsChecked="{Binding StartMinimized}" />
+                    <TextBlock Text="PadX loads the last saved settings on launch. These two preferences apply the next time you open PadX."
+                               Style="{StaticResource BodySecondary}" Margin="0,5,0,8" />
+
+                </StackPanel>
+            </Border>
+            <Expander Header="Advanced · sensitivity and feedback" Style="{StaticResource DarkExpander}"><StackPanel>
             <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
                     <TextBlock Text="Gesture Defaults" Style="{StaticResource SectionTitle}" />
@@ -101,47 +126,7 @@
                     </UniformGrid>
                 </StackPanel>
             </Border>
-            <Border Style="{StaticResource SettingsCard}">
-                <StackPanel>
-                    <TextBlock Text="Cursor Behavior" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Allow cursor lock during eligible slides" IsChecked="{Binding CursorLock}" />
-                    <TextBlock Text="Cursor movement is temporarily blocked during eligible slides. Individual bindings can opt out. Turning this off disables cursor locking for every binding."
-                               Style="{StaticResource BodySecondary}" Margin="0,5,0,0" />
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource SettingsCard}">
-                <StackPanel>
-                    <TextBlock Text="Fullscreen Behavior" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Pause new gestures in fullscreen apps" IsChecked="{Binding PauseFullscreen}" />
-                    <TextBlock Text="An active gesture can finish. New gestures resume after fullscreen ends and the touchpad is clear."
-                               Style="{StaticResource BodySecondary}" Margin="0,5,0,0" />
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource SettingsCard}">
-                <StackPanel>
-                    <TextBlock Text="Reader &amp; Startup" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Start Reader when PadX opens" IsChecked="{Binding StartReader}" />
-                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Open PadX minimized" IsChecked="{Binding StartMinimized}" />
-                    <TextBlock Text="PadX loads the last saved settings on launch. These two preferences apply the next time you open PadX."
-                               Style="{StaticResource BodySecondary}" Margin="0,5,0,8" />
-                    <StackPanel DataContext="{Binding Reader}">
-                        <TextBlock Text="{Binding Status.Label}" Style="{StaticResource SectionTitle}" />
-                        <TextBlock Text="{Binding Status.Detail}" Style="{StaticResource BodySecondary}" />
-                        <TextBlock Text="{Binding Status.PauseReason}" Style="{StaticResource BodySecondary}" />
-                        <TextBlock Text="{Binding SyncStatus}" Style="{StaticResource BodySecondary}" />
-                        <TextBlock Text="{Binding LastAcknowledgedRevision, StringFormat='Acknowledged revision {0}', TargetNullValue=''}"
-                                   Style="{StaticResource BodySecondary}" />
-                        <TextBlock Text="{Binding SyncMessage}" Style="{StaticResource BodySecondary}" />
-                        <Button Content="Retry Sync" Command="{Binding RetrySyncCommand}" Style="{StaticResource DarkButton}"
-                                HorizontalAlignment="Left" Margin="0,4,0,4" />
-                        <WrapPanel Margin="0,7,0,0">
-                            <Button Content="Start Reader" Command="{Binding StartCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                            <Button Content="Stop Reader" Command="{Binding StopCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                            <Button Content="Restart Reader" Command="{Binding RestartCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                        </WrapPanel>
-                    </StackPanel>
-                </StackPanel>
-            </Border>
+            </StackPanel></Expander>
         </StackPanel>
     </StackPanel>
 </UserControl>

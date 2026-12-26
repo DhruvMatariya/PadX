@@ -16,6 +16,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
     private readonly Action<string>? diagnostic;
     private readonly ICursorLock? cursorLock;
     private readonly Action<LevelFeedback>? feedback;
+    public event Action<string, int>? LevelApplied;
     private Slide? active;
     private bool disposed;
 
@@ -205,6 +206,11 @@ public sealed class SlideActionRunner : IAsyncDisposable
 
             var changeResult = control.SetLevel(next);
             written = next;
+            if (!slide.Cancelled)
+            {
+                try { LevelApplied?.Invoke(slide.Type, changeResult.After); }
+                catch (Exception) { /* Optional diagnostics cannot interrupt hardware control. */ }
+            }
             if (changeResult.After != changeResult.Before && !slide.Cancelled && slide.Feedback.Enabled)
             {
                 try { feedback?.Invoke(new LevelFeedback(slide.Type, changeResult.After) { Settings = slide.Feedback }); }

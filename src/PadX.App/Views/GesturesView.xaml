@@ -23,21 +23,21 @@
                           Margin="0,4,0,12" />
                 <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SectionTitle}" />
                 <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" AutomationProperties.LiveSetting="Polite" />
-                <TextBlock Text="Apply saves pending edits and synchronizes the running Reader."
-                           Style="{StaticResource BodySecondary}" Margin="0,4,0,8" />
                 <WrapPanel>
-                    <Button Content="Apply, Save &amp; Sync" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
+                    <Button Content="Apply and Save" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
                     <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
                     <Button Content="Reset Selected Gesture" Command="{Binding ResetBindingCommand}" Style="{StaticResource DestructiveButton}" Margin="0,0,8,6" />
                 </WrapPanel>
-                <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
+                <Expander Style="{StaticResource DarkExpander}" Header="Reader details" Margin="0,6"><StackPanel>
+<TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
                         <TextBlock Text="{Binding Reader.LastAcknowledgedRevision, StringFormat='Acknowledged revision {0}', TargetNullValue=''}"
                                    Style="{StaticResource BodySecondary}" />
                         <TextBlock Text="{Binding Reader.SyncMessage}" Style="{StaticResource BodySecondary}" />
                         <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}" Style="{StaticResource DarkButton}"
                                 HorizontalAlignment="Left" Margin="0,4,0,4" />
                 <TextBlock Text="{Binding Reader.Status.Detail}" Style="{StaticResource BodySecondary}" />
-                <ItemsControl ItemsSource="{Binding Errors}">
+                </StackPanel></Expander>
+<ItemsControl ItemsSource="{Binding Errors}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Margin="0,4,0,0" />
@@ -99,7 +99,7 @@
             <Border Style="{StaticResource Card}" Padding="12" VerticalAlignment="Top">
                 <StackPanel>
                     <TextBlock Text="Gestures" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
-                    <TextBlock Text="Choose the movement you want to customize." Style="{StaticResource BodySecondary}" Margin="0,0,0,6" />
+
                     <ListBox ItemsSource="{Binding VisibleBindings}" SelectedItem="{Binding SelectedBinding, Mode=TwoWay}"
                              ItemContainerStyle="{StaticResource SidebarItem}" BorderThickness="0" Background="Transparent"
                              AutomationProperties.Name="Gestures in selected zone" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -128,19 +128,18 @@
                         <TextBlock Text="Action" Style="{StaticResource BodySecondary}" />
                         <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding DataContext.Actions, ElementName=Page}" DisplayMemberPath="Name"
                                   SelectedItem="{Binding Action, Mode=TwoWay}" AutomationProperties.Name="Action" Margin="0,4,0,6" />
-                        <TextBlock Text="{Binding Action.Description}" Style="{StaticResource BodySecondary}" />
+                        <TextBlock Text="{Binding RowStatus}" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" />
                         <WrapPanel Visibility="{Binding HasAction, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,8">
                             <CheckBox Style="{StaticResource DarkCheckBox}" Content="Enable assignment" IsChecked="{Binding Enabled}" Margin="0,0,12,6" />
-                            <Button Content="Clear Assignment" Style="{StaticResource DarkButton}" Command="{Binding ClearAssignmentCommand}" />
                         </WrapPanel>
-                        <TextBlock Text="{Binding FallbackStatus}" Style="{StaticResource BodySecondary}" />
                         <StackPanel Visibility="{Binding ShowLevelSettings, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
                             <StackPanel Visibility="{Binding ShowOperation, Converter={StaticResource VisibleWhen}}">
                                 <TextBlock Text="Operation" Style="{StaticResource BodySecondary}" />
                                 <ComboBox ItemsSource="{Binding Operations}" SelectedItem="{Binding Operation, Mode=TwoWay}"
                                           AutomationProperties.Name="Slide operation" Style="{StaticResource DarkDropDown}" Margin="0,4,0,8" />
                             </StackPanel>
-                            <TextBlock Text="Sensitivity" Style="{StaticResource BodySecondary}" />
+                            <Expander Style="{StaticResource DarkExpander}" Header="Advanced controls" Margin="0,6"><StackPanel>
+<TextBlock Text="Sensitivity" Style="{StaticResource BodySecondary}" />
                             <TextBox Text="{Binding Sensitivity, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
                                      AutomationProperties.Name="Sensitivity override" />
                             <TextBlock Text="{Binding EffectiveSensitivity}" Style="{StaticResource BodySecondary}" Margin="0,0,0,4" />
@@ -192,6 +191,7 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Expander>
+</StackPanel></Expander>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

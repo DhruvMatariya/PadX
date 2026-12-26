@@ -95,7 +95,7 @@ internal sealed partial class GestureBindingDraft : ObservableObject
             (_, GestureDirection.Down) => "↓ Slide down",
             (_, GestureDirection.Left) => "← Slide left",
             (_, GestureDirection.Right) => "→ Slide right",
-            _ => "Slide · either direction"
+            _ => "Zone default"
         };
         var horizontal = zone.Geometry.Width >= zone.Geometry.Height;
         IsCompatible = ConfigurationValidator.SupportsDirection(gesture, direction, zone.Geometry);
@@ -103,7 +103,7 @@ internal sealed partial class GestureBindingDraft : ObservableObject
             ? "PadX recognizes this gesture. The current action runner executes level controls on slides only."
             : !IsCompatible ? $"This zone locks to its {(horizontal ? "horizontal" : "vertical")} long axis."
             : direction == GestureDirection.None ? "Fallback for either direction along the zone’s long axis."
-            : "This direction overrides the shared slide. Unassigned and disabled assignments block it.";
+            : "Choose what this swipe does.";
         action = actions.FirstOrDefault(choice => choice.Id == original?.Action.Type) ?? actions[0];
         operation = original?.Operation ?? GestureBinding.DefaultOperation(direction);
         enabled = original is { IsSuppressed: false } ? original.Enabled : true;

@@ -28,7 +28,8 @@ internal sealed class WindowsApplicationDiscovery : IApplicationDiscovery
             object? shell = null;
             try
             {
-                return ApplicationCatalog.Collect(candidates, Resolve, ReadIcon, token, ReadName);
+                var desktop = ApplicationCatalog.Collect(candidates, Resolve, ReadIcon, token, ReadName);
+                return ApplicationCatalog.Merge(desktop, PackagedApps(token));
             }
             finally
             {
@@ -81,6 +82,104 @@ internal sealed class WindowsApplicationDiscovery : IApplicationDiscovery
                 catch (Exception error) when (ApplicationCatalog.IsUnavailable(error)) { }
             }
         }, token);
+
+    private static List<DiscoveredApplication> PackagedApps(CancellationToken token)
+    {
+        var result = new List<DiscoveredApplication>();
+        object? shell = null, folder = null, items = null;
+        try
+        {
+            shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true)!);
+            folder = ((dynamic)shell!).NameSpace("shell:AppsFolder");
+            if (folder == null)
+                return result;
+            items = ((dynamic)folder).Items();
+            int count = ((dynamic)items).Count;
+            for (int i = 0; i < count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                object? entry = null;
+                try
+                {
+                    entry = ((dynamic)items).Item(i);
+                    if (entry == null)
+                        continue;
+                    dynamic item = entry;
+                    string path = item.Path ?? "";
+                    string id = Property(entry, "System.AppUserModel.ID") ?? path;
+                    if (!id.Contains('!') && !path.Contains('!') &&
+                        string.IsNullOrWhiteSpace(Property(entry, "System.AppUserModel.PackageFamilyName")))
+                        continue;
+                    if (!PadX.Core.Configuration.ConfigurationValidator.IsPackageApplicationId(id))
+                        id = path;
+                    var valid = PadX.Core.Configuration.ConfigurationValidator.IsPackageApplicationId(id);
+                    string name = item.Name;
+                    string target = Property(entry, "System.Link.TargetParsingPath") ?? "";
+                    object? icon = null;
+                    if (valid)
+                    {
+                        try { icon = PackageIcon(id); }
+                        catch (Exception error) when (ApplicationCatalog.IsUnavailable(error)) { }
+                    }
+                    result.Add(new(name, "", Path.IsPathFullyQualified(target) ? target : path, "Windows apps",
+                        icon) { ApplicationId = valid ? id : null });
+                }
+                catch (Exception error) when (ApplicationCatalog.IsUnavailable(error)) { }
+                finally { Release(entry); }
+            }
+        }
+        catch (Exception error) when (ApplicationCatalog.IsUnavailable(error)) { }
+        finally { Release(items); Release(folder); Release(shell); }
+        return result;
+
+        static string? Property(dynamic item, string key)
+        {
+            try { return item.ExtendedProperty(key) as string; }
+            catch (COMException) { return null; }
+        }
+
+        static void Release(object? obj)
+        {
+            if (obj != null && Marshal.IsComObject(obj))
+                Marshal.FinalReleaseComObject(obj);
+        }
+    }
+
+    [ComImport, Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItemImageFactory
+    {
+        [PreserveSig] int GetImage(NativeSize size, uint flags, out nint bitmap);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSize { public int Width, Height; }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SHCreateItemFromParsingName(string name, nint context, ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory factory);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(nint bitmap);
+
+    private static object? PackageIcon(string id)
+    {
+        var iid = typeof(IShellItemImageFactory).GUID;
+        if (SHCreateItemFromParsingName(@"shell:AppsFolder\" + id, 0, ref iid, out var factory) != 0)
+            return null;
+        try
+        {
+            if (factory.GetImage(new NativeSize { Width = 32, Height = 32 }, 4, out var bitmap) != 0)
+                return null;
+            try
+            {
+                var icon = Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                icon.Freeze();
+                return icon;
+            }
+            finally { DeleteObject(bitmap); }
+        }
+        finally { Marshal.FinalReleaseComObject(factory); }
+    }
 
     public DiscoveredApplication? Browse()
     {

@@ -43,7 +43,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         Reader = reader;
         Profiles = new(dispatcher, SwitchProfile);
         this.application = application ?? new(manager);
-        Actions = [new(null, "No override · use shared if available", "A matching shared slide action may run.",
+        Actions = [new(null, "Use zone default", "",
             ""), ActionChoice.Unassigned, .. registry.Registrations.Select(ActionChoice.From)];
         baseline = manager.GetCurrent();
         Preview.PropertyChanged += OnPreviewChanged;
@@ -80,14 +80,15 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     public TouchpadPreviewViewModel Preview { get; } = new();
     public IReadOnlyList<ActionChoice> Actions { get; }
     public ReaderControlsViewModel? Reader { get; }
-    public IEnumerable<GestureBindingDraft> VisibleBindings => Bindings.Where(row => row.IsCompatible)
+    public IEnumerable<GestureBindingDraft> VisibleBindings => Bindings.Where(row => row.IsCompatible &&
+        (row.Gesture != GestureKind.Slide || row.Direction != GestureDirection.None))
         .OrderBy(row => row.IsSavedOnly);
     public string ZoneDirection => Preview.SelectedZone is not { } zone ? "" :
         zone.Geometry.Width >= zone.Geometry.Height ? "Slides run left and right in this zone."
             : "Slides run up and down in this zone.";
     public bool CanEdit => !saving;
     public string DraftStatus => HasConflict ? "Active configuration changed. Reset to load it."
-        : saving ? "Saving and synchronizing…" : IsDirty ? "Unapplied draft changes" : "Draft matches active configuration";
+        : saving ? "Saving and synchronizing…" : IsDirty ? "Unsaved changes" : "Saved";
 
     private bool CanApply() => IsDirty && !HasConflict && !saving && Errors.Count == 0;
     private bool CanReset() => (IsDirty || HasConflict) && !saving;
@@ -116,7 +117,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         ReplaceRows(profile, zone with { Bindings = factory?.Bindings ?? [] });
         SetRows();
         Refresh();
-        Message = "Default assignments prepared in the draft. Use Apply, Save & Sync to keep them.";
+        Message = "Default assignments prepared in the draft. Use Apply and Save to keep them.";
     }
 
     [RelayCommand(CanExecute = nameof(CanApply))]
@@ -249,7 +250,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
     private void Reload(PadXConfiguration snapshot, string? profileId = null)
     {
         var selected = SelectedBinding is { } binding ? (binding.Gesture, binding.Direction)
-            : (GestureKind.Slide, GestureDirection.None);
+            : (GestureKind.Slide, GestureDirection.Up);
         DetachDrafts();
         baseline = snapshot;
         var profile = ProfilePicker.Find(snapshot, profileId ?? Profiles.SelectedId) ?? snapshot.DefaultProfile;
@@ -319,7 +320,7 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
             {
                 if (row.IsCompatible && row.Direction != GestureDirection.None)
                     row.FallbackStatus = !row.HasAction && !row.BlocksFallback && fallback is { HasAction: true, Enabled: true }
-                        ? $"Uses shared slide · {fallback.Action!.Name}" : null;
+                        ? $"{fallback.Action!.Name} · {GestureBinding.DefaultOperation(row.Direction)} (default)" : null;
                 var binding = row.Build(out var error);
                 if (error is not null)
                     errors.Add($"{zone.DisplayName} · {row.Label}: {error}");

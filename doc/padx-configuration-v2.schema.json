@@ -68,8 +68,12 @@
     "rule": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["processName"],
+      "oneOf": [{ "required": ["processName"] }, { "required": ["applicationId"] }],
       "properties": {
+        "applicationId": {
+          "type": "string", "maxLength": 128,
+          "pattern": "^[A-Za-z0-9.-]+_[A-Za-z0-9]{13}![A-Za-z0-9.-]+$"
+        },
         "processName": {
           "type": "string",
           "maxLength": 255,

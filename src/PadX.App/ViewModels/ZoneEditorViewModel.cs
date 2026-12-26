@@ -75,7 +75,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     public bool CanEdit => Profile is not null && !saving;
     public string ActiveStatus => saving ? "Saving and synchronizing…" : "Active configuration loaded";
     public string DraftStatus => HasConflict ? "Draft conflicts with newer configuration"
-        : IsDirty ? "Unapplied draft changes" : "Draft matches active configuration";
+        : IsDirty ? "Unsaved changes" : "Saved";
     public bool SelectedZoneOverlaps => SelectedZone is { } selected &&
         zones.Any(zone => zone != selected && ZoneEditorGeometry.Overlaps(selected.Geometry, zone.Geometry));
 
@@ -201,7 +201,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         }
         ReplaceDraft(restored, SelectedZone?.Geometry.Id);
         Refresh();
-        Message = IsDirty ? "Factory layout restored in the draft. Review it, then Apply, Save & Sync."
+        Message = IsDirty ? "Factory layout restored in the draft. Review it, then Apply and Save."
             : "This draft already matches the factory layout.";
     }
 

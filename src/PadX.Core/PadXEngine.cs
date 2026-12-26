@@ -23,6 +23,40 @@ public sealed class PadXEngine : IPadXEngine
     private bool practice;
     private bool? practiceOverride;
     private bool shuttingDown;
+    private bool previewRequested;
+    private bool previewContact;
+    public void RequestPreview(bool enabled)
+    {
+        lock (gate)
+            previewRequested = enabled;
+    }
+
+    public bool PreviewReady
+    {
+        get { lock (gate) return previewRequested && (!fingersDown || previewContact); }
+    }
+
+    public ProfileConfiguration? CurrentProfile()
+    {
+        PadXConfiguration? snapshot;
+        lock (gate)
+        {
+            if (fingersDown && landingProfile != null)
+                return landingProfile.Profile;
+            snapshot = requestedContext?.Configuration;
+        }
+        return snapshot == null ? null : ResolveForeground(snapshot);
+    }
+
+    public (ProfileConfiguration? Profile, string? Landing, string? Cancellation, bool Practice) ContactState
+    {
+        get
+        {
+            lock (gate)
+                return (landingProfile?.Profile, recognizer.LandingZone,
+                    paused || fullscreenSuppressed ? "gestures paused" : recognizer.DiagnosticReason ?? recognizer.CancellationReason, practice);
+        }
+    }
 
     public PadXEngine(AppConfig config, SlideActionRunner actions)
     {
@@ -123,7 +157,8 @@ public sealed class PadXEngine : IPadXEngine
         {
             if (!fingersDown)
             {
-                practice = practiceOverride ?? requestedContext?.Configuration.Global.StartInPracticeMode ?? false;
+                previewContact = previewRequested;
+                practice = previewContact || (practiceOverride ?? requestedContext?.Configuration.Global.StartInPracticeMode ?? false);
                 var suppress = Volatile.Read(ref foregroundFullscreen) &&
                     (requestedContext?.Configuration.Global.PauseInFullscreen ?? config.PauseInFullscreen);
                 if (fullscreenSuppressed != suppress)
@@ -196,14 +231,19 @@ public sealed class PadXEngine : IPadXEngine
     private (IReadOnlyList<Zone> Zones, Profile Profile) SelectLandingContext()
     {
         var context = requestedContext!;
-        string? executable = null;
-        try { executable = foreground?.GetForegroundExecutable(); }
-        catch (Exception) { /* Failure to identify an application uses the default profile. */ }
-
-        var profile = ApplicationProfileResolver.Resolve(context.Configuration, executable);
+        var profile = ResolveForeground(context.Configuration);
         activeContext = context;
         landingProfile = context.Profiles[profile.Id];
         return (landingProfile.Projection.Zones, landingProfile.RecognitionProfile);
+    }
+
+    private ProfileConfiguration ResolveForeground(PadXConfiguration configuration)
+    {
+        (string? Executable, string? ApplicationId) identity = default;
+        try { identity = foreground?.GetIdentity() ?? default; }
+        catch (Exception) { /* Failure to identify an application uses the default profile. */ }
+
+        return ApplicationProfileResolver.Resolve(configuration, identity.Executable, identity.ApplicationId);
     }
 
     private IReadOnlyList<GestureEvent> ResolveGestures(IReadOnlyList<GestureEvent> gestures,
