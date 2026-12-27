@@ -284,5 +284,30 @@ public static class ConfigurationValidator
             errors.Add(new(path + ".position", "Unknown feedback position."));
         if (!Enum.IsDefined(feedback.Theme))
             errors.Add(new(path + ".theme", "Unknown feedback theme."));
+        ValidateWidgetDesign(feedback.VolumeWidget, path + ".volumeWidget", errors);
+        ValidateWidgetDesign(feedback.BrightnessWidget, path + ".brightnessWidget", errors);
+    }
+
+    private static void ValidateWidgetDesign(WidgetDesign? design, string path, List<ConfigurationError> errors)
+    {
+        if (design is null)
+            return;
+        if (design.Width is < 120 or > 1024)
+            errors.Add(new(path + ".width", "Widget width must be between 120 and 1024."));
+        if (design.Height is < 48 or > 512)
+            errors.Add(new(path + ".height", "Widget height must be between 48 and 512."));
+        if (design.Effect is { } effect && !Enum.IsDefined(effect))
+            errors.Add(new(path + ".effect", "Unknown widget effect."));
+        if (design.EffectStrength is < 0 or > 100)
+            errors.Add(new(path + ".effectStrength", "Effect strength must be between 0 and 100."));
+        if (design.Layout is { } layout && !Enum.IsDefined(layout))
+            errors.Add(new(path + ".layout", "Unknown widget layout."));
+        if (design.Palette is { } palette && !Enum.IsDefined(palette))
+            errors.Add(new(path + ".palette", "Unknown widget palette."));
+        if (design.Accent is { } accent && !WidgetDesign.IsAccent(accent))
+            errors.Add(new(path + ".accent", "Use a widget color in #RRGGBB format."));
+        if (design.Anchor is { } anchor &&
+            (!(anchor.X >= 0 && anchor.X <= 1) || !(anchor.Y >= 0 && anchor.Y <= 1)))
+            errors.Add(new(path + ".anchor", "Widget position must be inside the screen area."));
     }
 }

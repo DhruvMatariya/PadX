@@ -1,0 +1,84 @@
+<Window x:Class="PadX.App.Views.WidgetPlacementDialog"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:views="clr-namespace:PadX.App.Views"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:widgets="clr-namespace:PadX.Presentation"
+        Title="Position level widget" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
+        Background="Transparent" ShowInTaskbar="False" UseLayoutRounding="True"
+        FontFamily="{StaticResource InterfaceFont}" PreviewKeyDown="MoveWithKeyboard">
+    <Window.Resources>
+        <Style x:Key="PlacementAction" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource GlassEdgeBrush}" />
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Margin" Value="3,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ActionCircle" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="18">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ActionCircle" Property="Background" Value="{StaticResource HoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ActionCircle" Property="Background" Value="{StaticResource SelectedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ActionCircle" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Background="Transparent">
+
+        <Canvas x:Name="Surface" Background="#AE15141E">
+            <Grid x:Name="Preview">
+                <widgets:LevelWidget x:Name="Widget" Theme="{Binding FeedbackTheme}" ActionType="{Binding WidgetAction}" />
+                <Thumb x:Name="Handle" Cursor="SizeAll" DragDelta="MoveWithPointer"
+                       AutomationProperties.Name="Widget preview. Drag or use the arrow keys to position it.">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Border Background="Transparent" />
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
+                <Thumb x:Name="RightGrip" Width="9" Height="28" HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Cursor="SizeWE" Tag="Width" DragDelta="ResizePreview" ToolTip="Drag to resize width"
+                       AutomationProperties.Name="Resize widget width" />
+                <Thumb x:Name="BottomGrip" Width="28" Height="9" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                       Cursor="SizeNS" Tag="Height" DragDelta="ResizePreview" ToolTip="Drag to resize height"
+                       AutomationProperties.Name="Resize widget height" />
+                <Thumb x:Name="CornerGrip" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                       Cursor="SizeNWSE" DragDelta="ResizePreview" ToolTip="Drag to resize both dimensions"
+                       AutomationProperties.Name="Resize widget width and height" />
+            </Grid>
+            <StackPanel x:Name="Actions" Orientation="Horizontal">
+                <Button Style="{StaticResource PlacementAction}" Click="RotatePreview"
+                        ToolTip="Rotate 90° (R)" AutomationProperties.Name="Rotate 90 degrees">
+                    <Path Data="M 13,6 A 5,5 0 1 0 12,12 M 13,2 V 6 H 9" Stroke="{StaticResource AccentBrush}"
+                          StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Button>
+                <Button Style="{StaticResource PlacementAction}" IsCancel="True"
+                        ToolTip="Cancel (Esc)" AutomationProperties.Name="Cancel widget placement">
+                    <Path Data="M 1,1 L 10,10 M 10,1 L 1,10" Stroke="{StaticResource ErrorBrush}"
+                          StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Button>
+                <Button Style="{StaticResource PlacementAction}" IsDefault="True" Click="AcceptPosition"
+                        ToolTip="Confirm (Enter)" AutomationProperties.Name="Confirm widget placement">
+                    <Path Data="M 1,6 L 5,10 L 13,2" Stroke="{StaticResource SuccessBrush}" StrokeThickness="1.8"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                </Button>
+            </StackPanel>
+        </Canvas>
+        <views:CursorGlow />
+    </Grid>
+</Window>

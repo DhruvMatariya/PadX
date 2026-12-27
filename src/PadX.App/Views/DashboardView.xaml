@@ -16,92 +16,175 @@
     </UserControl.Resources>
 
     <StackPanel>
-        <TextBlock Text="PadX Dashboard" Style="{StaticResource PageTitle}" />
-        <Border Style="{StaticResource Card}" Margin="0,16,0,12">
-            <StackPanel>
-                <StackPanel DataContext="{Binding DataContext.Test, RelativeSource={RelativeSource AncestorType=Window}}">
-                    <TextBlock Text="{Binding Connection}" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Text="{Binding Profile, StringFormat='Active profile · {0}'}" Margin="0,6" TextWrapping="Wrap" />
+        <TextBlock Text="Dashboard" Style="{StaticResource PageTitle}" />
+        <TextBlock Text="Monitor the touchpad and review your default layout."
+                   Style="{StaticResource PageDescription}" />
+        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition Width="2*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="1" DataContext="{Binding Preview}" VerticalAlignment="Center"
+                            Margin="16,0,0,0" Visibility="{Binding HasZones, Converter={StaticResource VisibleWhenTrue}}">
+                    <controls:TouchpadPreview MaxWidth="294" ToolTip="Select a zone to inspect it under Default layout and configuration" />
+                    <TextBlock Text="{Binding ProfileLabel}" Style="{StaticResource BodySecondary}" HorizontalAlignment="Center" Margin="0,7,0,0" />
                 </StackPanel>
-                <WrapPanel DataContext="{Binding Reader}">
-                    <TextBlock Text="{Binding Status.Label}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                    <Button Style="{StaticResource DarkButton}" Content="Start" Command="{Binding StartCommand}" Margin="0,0,6,0"/>
-                    <Button Style="{StaticResource DarkButton}" Content="Stop" Command="{Binding StopCommand}" />
+                <StackPanel>
+                <TextBlock Text="Gesture reader" Style="{StaticResource SectionTitle}" />
+                <WrapPanel Margin="0,8,0,6">
+                    <Border Background="{StaticResource WindowBrush}" CornerRadius="4"
+                            Padding="8,4" Margin="0,0,12,4">
+                        <TextBlock Text="{Binding Reader.Status.Label}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource StatusText}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Reader.Status.State}" Value="Running">
+                                            <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Reader.Status.State}" Value="Failed">
+                                            <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+                    <TextBlock Text="{Binding DataContext.Test.Connection, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Style="{StaticResource BodySecondary}" VerticalAlignment="Center" Margin="0,0,0,4" />
                 </WrapPanel>
-                <TextBlock Text="{Binding Reader.Status.PauseReason}" Style="{StaticResource BodySecondary}" />
+                <ProgressBar AutomationProperties.Name="Reader operation in progress">
+                    <ProgressBar.Style>
+                        <Style TargetType="ProgressBar" BasedOn="{StaticResource BusyIndicator}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Reader.Status.State}" Value="Starting">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Reader.Status.State}" Value="Restarting">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Reader.Status.State}" Value="ShuttingDown">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ProgressBar.Style>
+                </ProgressBar>
+                <TextBlock Text="{Binding DataContext.Test.Profile, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='Active profile · {0}'}"
+                           Style="{StaticResource BodySecondary}" Margin="0,0,0,2" />
+                <TextBlock Text="{Binding Reader.Status.PauseReason}" Style="{StaticResource StatusText}" />
                 <TextBlock Text="{Binding Reader.Status.Detail}" Style="{StaticResource BodySecondary}" />
-                <TextBlock Text="{Binding Configuration.Detail}" Visibility="{Binding Configuration.HasError, Converter={StaticResource VisibleWhenTrue}}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" />
-                <WrapPanel Margin="0,10,0,0">
-                    <Button Content="Configure gestures" Command="{Binding DataContext.OpenGesturesCommand, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource DarkButton}" Margin="0,4,8,4" />
-                    <Button Content="Test touchpad" Command="{Binding DataContext.OpenTestCommand, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource DarkButton}" Margin="0,4,8,4" />
+                <TextBlock Text="{Binding Configuration.Detail}" Visibility="{Binding Configuration.HasError, Converter={StaticResource VisibleWhenTrue}}"
+                           Style="{StaticResource StatusText}" Foreground="{StaticResource ErrorBrush}" />
+                <WrapPanel Margin="0,12,0,0">
+                    <Button Style="{StaticResource PrimaryButton}" Content="Start Reader" Command="{Binding Reader.StartCommand}"
+                            ToolTip="Start recognizing gestures with the saved configuration." Margin="0,0,8,4" />
+                    <Button Style="{StaticResource DarkButton}" Content="Stop Reader" Command="{Binding Reader.StopCommand}"
+                            ToolTip="Stop gesture recognition until Reader is started again." Margin="0,0,8,4" />
+                    <Button Content="Test touchpad" Command="{Binding DataContext.OpenTestCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            ToolTip="View touch input and try saved gestures." Style="{StaticResource DarkButton}" Margin="0,0,8,4" />
                 </WrapPanel>
-            </StackPanel>
+                </StackPanel>
+            </Grid>
         </Border>
-        <Expander Style="{StaticResource DarkExpander}" Header="Get started" Margin="0,0,0,12"
-                  DataContext="{Binding DataContext.Test, RelativeSource={RelativeSource AncestorType=Window}}" IsExpanded="{Binding ShowSetup, Mode=TwoWay}">
-            <StackPanel Margin="0,8">
-                <TextBlock Text="Start Reader above and check for Touchpad connected. Choose an installed app and save a profile, or use the default. Configure a swipe, save it, then try Test Touchpad." Style="{StaticResource BodySecondary}"/>
-                <WrapPanel><Button Content="Choose apps" Command="{Binding DataContext.OpenProfilesCommand, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource DarkButton}" Margin="0,4,8,4" />
-                    <Button Content="Finish or skip setup" Command="{Binding DismissSetupCommand}" Style="{StaticResource PrimaryButton}" Margin="0,4" />
-                </WrapPanel>
-                <TextBlock Text="{Binding SetupError}" TextWrapping="Wrap" />
-            </StackPanel>
-        </Expander>
-        <Expander Style="{StaticResource DarkExpander}" Header="Reader diagnostics" Foreground="{StaticResource TextBrush}" DataContext="{Binding Reader}"
-                  Margin="0,0,0,14">
-            <StackPanel Margin="0,6,0,0">
-                <TextBlock Text="{Binding SyncStatus}" Style="{StaticResource BodySecondary}" />
-                <TextBlock Text="{Binding LastAcknowledgedRevision}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding SyncMessage}" Style="{StaticResource BodySecondary}" />
-                <WrapPanel>
-                    <Button Style="{StaticResource DarkButton}" Content="Restart Reader" Command="{Binding RestartCommand}" Margin="0,4,6,6" />
-                    <Button Style="{StaticResource DarkButton}" Content="Retry Sync" Command="{Binding RetrySyncCommand}" Margin="0,4,6,6" />
-                </WrapPanel>
-                <Button Style="{StaticResource DarkButton}" Content="Refresh Reader output" Command="{Binding RefreshDiagnosticsCommand}"
-                        HorizontalAlignment="Left" Padding="8,4" Margin="0,0,0,6" />
-                <TextBox Style="{StaticResource DarkTextInput}" Text="{Binding DiagnosticText, Mode=OneWay}"
-                         IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="142"
-                         AutomationProperties.Name="Recent Reader diagnostics" />
-            </StackPanel>
-        </Expander>
-
-        <Expander Style="{StaticResource DarkExpander}" Header="Default layout and configuration">
-            <StackPanel><TextBlock Text="{Binding Configuration.Status}" Margin="0,8" />
         <UniformGrid Columns="{Binding ActualWidth, ElementName=Dashboard, Converter={StaticResource MetricColumns}}"
                      Margin="0,0,-10,4">
             <Border Style="{StaticResource MetricCard}">
                 <StackPanel>
-                    <TextBlock Text="Application profiles" Style="{StaticResource BodySecondary}" />
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE77B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   Foreground="{StaticResource AccentBrush}" Margin="4,2,0,0" />
+                        <TextBlock Text="Application profiles" Style="{StaticResource BodySecondary}" />
+                    </DockPanel>
                     <TextBlock Text="{Binding Configuration.Summary.ApplicationProfiles, FallbackValue='—'}"
                                Style="{StaticResource MetricValue}" />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource MetricCard}">
                 <StackPanel>
-                    <TextBlock Text="Configured zones" Style="{StaticResource BodySecondary}" />
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE8A9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   Foreground="{StaticResource AccentBrush}" Margin="4,2,0,0" />
+                        <TextBlock Text="Configured zones" Style="{StaticResource BodySecondary}" />
+                    </DockPanel>
                     <TextBlock Text="{Binding Configuration.Summary.ConfiguredZones, FallbackValue='—'}"
                                Style="{StaticResource MetricValue}" />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource MetricCard}">
                 <StackPanel>
-                    <TextBlock Text="Enabled zones" Style="{StaticResource BodySecondary}" />
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   Foreground="{StaticResource AccentBrush}" Margin="4,2,0,0" />
+                        <TextBlock Text="Enabled zones" Style="{StaticResource BodySecondary}" />
+                    </DockPanel>
                     <TextBlock Text="{Binding Configuration.Summary.EnabledZones, FallbackValue='—'}"
                                Style="{StaticResource MetricValue}" />
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource MetricCard}">
                 <StackPanel>
-                    <TextBlock Text="Gesture bindings" Style="{StaticResource BodySecondary}" />
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE815;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   Foreground="{StaticResource AccentBrush}" Margin="4,2,0,0" />
+                        <TextBlock Text="Gestures" Style="{StaticResource BodySecondary}" />
+                    </DockPanel>
                     <TextBlock Text="{Binding Configuration.Summary.GestureBindings, FallbackValue='—'}"
                                Style="{StaticResource MetricValue}" />
                 </StackPanel>
             </Border>
         </UniformGrid>
+        <Expander Style="{StaticResource DarkExpander}" Header="Getting started" Margin="0,0,0,12"
+                  DataContext="{Binding DataContext.Test, RelativeSource={RelativeSource AncestorType=Window}}"
+                  IsExpanded="{Binding ShowSetup, Mode=TwoWay}">
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="1. Connect your touchpad" FontWeight="SemiBold" />
+                    <TextBlock Text="Select Start Reader above, then touch the pad to confirm that PadX detects it."
+                               Style="{StaticResource BodySecondary}" Margin="0,3,0,10" />
+                    <TextBlock Text="2. Choose a profile" FontWeight="SemiBold" />
+                    <TextBlock Text="Use the default profile, or open Application Profiles to create a profile, add an app, and save it."
+                               Style="{StaticResource BodySecondary}" Margin="0,3,0,10" />
+                    <TextBlock Text="3. Assign a gesture" FontWeight="SemiBold" />
+                    <TextBlock Text="In Gestures &amp; Actions, choose the profile, a zone, and a swipe. Pick an action, enable the assignment, and select Apply and save."
+                               Style="{StaticResource BodySecondary}" Margin="0,3,0,10" />
+                    <TextBlock Text="4. Try it" FontWeight="SemiBold" />
+                    <TextBlock Text="Open Test Touchpad, turn on Preview saved gestures, and select Start test. Wait for the preview to be ready, then try your swipe. Press Esc to exit."
+                               Style="{StaticResource BodySecondary}" Margin="0,3,0,12" />
+                    <WrapPanel>
+                        <Button Content="Open Application Profiles" Command="{Binding DataContext.OpenProfilesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Style="{StaticResource DarkButton}" Margin="0,0,8,4" />
+                        <Button Content="Dismiss guide" Command="{Binding DismissSetupCommand}"
+                                ToolTip="Keep the guide collapsed on future launches. You can reopen it here."
+                                Style="{StaticResource DarkButton}" Margin="0,0,0,4" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding SetupError}" Style="{StaticResource StatusText}" Foreground="{StaticResource ErrorBrush}" />
+                </StackPanel>
+            </Border>
+        </Expander>
+        <Expander Style="{StaticResource DarkExpander}" Header="Reader diagnostics" Foreground="{StaticResource TextBrush}" DataContext="{Binding Reader}"
+                  Margin="0,0,0,14">
+            <StackPanel Margin="0,6,0,0">
+                <TextBlock Text="{Binding SyncStatus}" Style="{StaticResource BodySecondary}" />
+                <TextBlock Text="{Binding LastAcknowledgedRevision}" TextWrapping="Wrap" />
+                <WrapPanel>
+                    <Button Style="{StaticResource DarkButton}" Content="Restart Reader" Command="{Binding RestartCommand}" Margin="0,4,6,6" />
+                </WrapPanel>
+                <Button Style="{StaticResource DarkButton}" Content="Refresh Reader output" Command="{Binding RefreshDiagnosticsCommand}"
+                        HorizontalAlignment="Left" Padding="8,4" Margin="0,0,0,6" />
+                <TextBox Style="{StaticResource DarkTextInput}" Text="{Binding DiagnosticText, Mode=OneWay}"
+                         IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="142"
+                         FontFamily="{StaticResource ReadoutFont}" AutomationProperties.Name="Recent Reader diagnostics" />
+            </StackPanel>
+        </Expander>
+
+        <Expander Style="{StaticResource DarkExpander}" Header="Default layout and configuration">
+            <StackPanel><TextBlock Text="{Binding Configuration.Status}" Margin="0,8" />
 
         <Border Style="{StaticResource Card}" Margin="0,0,0,14">
             <StackPanel>
-                <TextBlock Text="Touchpad preview" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="Zone details" Style="{StaticResource SectionTitle}" />
                 <TextBlock Text="{Binding Preview.ProfileLabel}"
                            Style="{StaticResource BodySecondary}" Margin="0,4,0,0" />
                 <StackPanel Margin="0,16,0,0">
@@ -115,7 +198,7 @@
                             </Style.Triggers>
                         </Style>
                     </StackPanel.Style>
-                    <controls:TouchpadPreview DataContext="{Binding Preview}" />
+
 
                     <WrapPanel Margin="0,18,0,0">
                         <TextBlock Text="Inspect a zone" VerticalAlignment="Center" Margin="0,0,10,0"

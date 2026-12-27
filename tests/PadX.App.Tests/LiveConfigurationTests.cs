@@ -128,9 +128,10 @@ public sealed class LiveConfigurationTests
         var saved = Assert.IsType<PadXConfiguration>((await fixture.Storage.LoadAsync()).Configuration);
         var revision = ConfigurationRevision.Compute(saved);
         Assert.NotEqual(revision, fixture.Process.Status.LoadedRevision);
-        Assert.True(fixture.Controls.RetrySyncCommand.CanExecute(null));
         fixture.Child.RejectReload = false;
-        await fixture.Controls.RetrySyncCommand.ExecuteAsync(null);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        while (fixture.Process.Status.LoadedRevision != revision)
+            await Task.Delay(25, deadline.Token);
         Assert.Equal(revision, fixture.Process.Status.LoadedRevision);
 
         await fixture.Process.StopAsync();

@@ -24,7 +24,7 @@ internal sealed class ShellNavigation : ObservableObject
         [
             new("Dashboard", "\uE80F", dashboard),
             new("Zone Editor", "\uE740", zones),
-            new("Gestures & Actions", "\uE7BA", gestures),
+            new("Gestures & Actions", "\uE815", gestures),
             new("Application Profiles", "\uE716", profiles),
             new("Settings", "\uE713", settings)
         ];

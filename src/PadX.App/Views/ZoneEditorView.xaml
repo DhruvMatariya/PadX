@@ -17,21 +17,35 @@
     <StackPanel>
         <TextBlock Text="Zone Editor" Style="{StaticResource PageTitle}" />
         <TextBlock Text="Define where gestures can start on the touchpad."
-                   Style="{StaticResource BodySecondary}" Margin="0,6,0,14" />
+                   Style="{StaticResource PageDescription}" />
 
         <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,14">
             <StackPanel>
-                <TextBlock Text="Editing profile" Style="{StaticResource BodySecondary}" />
-                <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Profiles.Options}"
-                          DisplayMemberPath="Label" SelectedValuePath="Id"
-                          SelectedValue="{Binding Profiles.SelectedId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
-                          AutomationProperties.Name="Zone editing profile" MaxWidth="420" HorizontalAlignment="Stretch"
-                          Margin="0,4,0,8" />
-
-                <TextBlock Text="{Binding DraftStatus}" Foreground="{StaticResource AccentBrush}" Margin="0,4,0,0"
-                           TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}"
-                           AutomationProperties.LiveSetting="Polite" />
+                <DockPanel>
+                    <TextBlock Text="Profile" Style="{StaticResource BodySecondary}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <Button DockPanel.Dock="Right" Margin="12,0,0,0" Content="Apply and save" ToolTip="Save this draft and synchronize with Reader if it is running." Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" />
+                    <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Profiles.Options}"
+                              DisplayMemberPath="Label" SelectedValuePath="Id"
+                              SelectedValue="{Binding Profiles.SelectedId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
+                              AutomationProperties.Name="Zone editing profile" />
+                </DockPanel>
+                <WrapPanel Margin="0,8,0,0">
+                    <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SaveStatus}" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding Message}" AutomationProperties.LiveSetting="Polite">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Message}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ProgressBar Style="{StaticResource BusyIndicator}" AutomationProperties.Name="Saving configuration"
+                             Visibility="{Binding ApplyChangesCommand.IsRunning, Converter={StaticResource VisibleWhenTrue}}" />
                 <ItemsControl ItemsSource="{Binding Errors}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -45,22 +59,16 @@
         </Border>
 
         <WrapPanel Margin="0,0,0,6">
-            <Button Margin="0,0,8,8" Content="Add Zone" Command="{Binding AddZoneCommand}" Style="{StaticResource DarkButton}" />
-            <Button Margin="0,0,8,8" Content="Delete Zone" Command="{Binding DeleteZoneCommand}" Style="{StaticResource DestructiveButton}" />
-            <Button Margin="0,0,8,8" Content="Restore Default Zones" Command="{Binding RestoreDefaultZonesCommand}"
+            <Button Margin="0,0,8,8" Content="+  Add zone" ToolTip="Create a touchpad region in this profile’s draft." Command="{Binding AddZoneCommand}" Style="{StaticResource DarkButton}" />
+            <Button Margin="0,0,8,8" Content="Delete zone" ToolTip="Remove the selected zone from this profile’s draft." Command="{Binding DeleteZoneCommand}" Style="{StaticResource DestructiveButton}" />
+            <Button Margin="0,0,8,8" Content="Restore default zones" ToolTip="Load the built-in zones into this profile’s draft for review." Command="{Binding RestoreDefaultZonesCommand}"
                     Style="{StaticResource DestructiveButton}" />
-            <Button Margin="0,0,8,8" Content="Apply and Save" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" />
+
         </WrapPanel>
 
-        <WrapPanel Margin="0,0,0,8">
-<Button Content="Configure gestures" Command="{Binding DataContext.OpenGesturesCommand, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource DarkButton}" Margin="0,4,8,4" />
-            <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}" Style="{StaticResource DarkButton}" />
-        </WrapPanel>
-        <Button Content="Load Active Layout" Command="{Binding LoadActiveLayoutCommand}" Style="{StaticResource DarkButton}"
+        <Button Content="Load active layout" ToolTip="Replace the current draft with the active layout." Command="{Binding LoadActiveLayoutCommand}" Style="{StaticResource DarkButton}"
                 Visibility="{Binding HasConflict, Converter={StaticResource VisibleWhenTrue}}"
                 HorizontalAlignment="Left" Margin="0,0,0,8" />
-        <TextBlock Text="Restore Default Zones prepares the built-in layout for this profile."
-                   Style="{StaticResource BodySecondary}" Margin="0,0,0,12" />
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="3*" />
@@ -71,12 +79,12 @@
                 <Border Style="{StaticResource Card}" Margin="0,0,0,14">
                     <StackPanel>
                         <TextBlock Text="Touchpad workspace" Style="{StaticResource SectionTitle}" />
-                        <TextBlock Text="Drag a zone to move it. Drag a handle to resize it. Press Esc to cancel."
+                        <TextBlock Text="Drag to move or use the handles to resize. Zones stop at their neighbors. Esc cancels."
                                    Style="{StaticResource BodySecondary}" Margin="0,4,0,12"
                                    Visibility="{Binding HasZones, Converter={StaticResource VisibleWhenTrue}}" />
                         <controls:TouchpadPreview IsEditable="True" IsEnabled="{Binding CanEdit}"
                                                   Visibility="{Binding HasZones, Converter={StaticResource VisibleWhenTrue}}" />
-                        <TextBlock Text="No zones in this draft. Select Add Zone to create a region."
+                        <TextBlock Text="No zones in this draft. Select Add zone to create a region."
                                    Margin="0,6,0,0">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
@@ -181,7 +189,7 @@
                             <TextBlock Text="{Binding GeometryError}" Style="{StaticResource BodySecondary}"
                                        Foreground="{StaticResource WarningBrush}" />
                         </StackPanel>
-                        <TextBlock Text="This zone overlaps another zone. Earlier enabled zones take priority."
+                        <TextBlock Text="This saved layout contains overlapping zones. Drag them apart to separate them."
                                    Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Visibility="{Binding SelectedZoneOverlaps, Converter={StaticResource VisibleWhenTrue}}" />
                     </StackPanel>

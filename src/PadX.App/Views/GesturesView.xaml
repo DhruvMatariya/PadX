@@ -11,33 +11,41 @@
     </UserControl.Resources>
     <StackPanel>
         <TextBlock Text="Gestures &amp; Actions" Style="{StaticResource PageTitle}" />
-        <TextBlock Text="Assign actions to zones in the selected profile and tune slide controls."
-                   Style="{StaticResource BodySecondary}" Margin="0,6,0,14" />
+        <TextBlock Text="Choose a zone, then assign an action to a gesture."
+                   Style="{StaticResource PageDescription}" />
         <Border Style="{StaticResource Card}" Margin="0,0,0,14" Padding="16,12">
             <StackPanel>
-                <TextBlock Text="Editing profile" Style="{StaticResource BodySecondary}" />
-                <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Profiles.Options}"
-                          DisplayMemberPath="Label" SelectedValuePath="Id"
-                          SelectedValue="{Binding Profiles.SelectedId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
-                          AutomationProperties.Name="Gesture editing profile" MaxWidth="420" HorizontalAlignment="Stretch"
-                          Margin="0,4,0,12" />
-                <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SectionTitle}" />
-                <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" AutomationProperties.LiveSetting="Polite" />
-                <WrapPanel>
-                    <Button Content="Apply and Save" Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
-                    <Button Content="Reset Draft" Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                    <Button Content="Reset Selected Gesture" Command="{Binding ResetBindingCommand}" Style="{StaticResource DestructiveButton}" Margin="0,0,8,6" />
+                <DockPanel>
+                    <TextBlock Text="Profile" Style="{StaticResource BodySecondary}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <Button DockPanel.Dock="Right" Content="Apply and save" ToolTip="Save this draft and synchronize with Reader if it is running." Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" />
+                    <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Profiles.Options}"
+                              DisplayMemberPath="Label" SelectedValuePath="Id"
+                              SelectedValue="{Binding Profiles.SelectedId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
+                              AutomationProperties.Name="Gesture editing profile" />
+                </DockPanel>
+                <WrapPanel Margin="0,8,0,0">
+                    <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SaveStatus}" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
                 </WrapPanel>
-                <Expander Style="{StaticResource DarkExpander}" Header="Reader details" Margin="0,6"><StackPanel>
-<TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
-                        <TextBlock Text="{Binding Reader.LastAcknowledgedRevision, StringFormat='Acknowledged revision {0}', TargetNullValue=''}"
-                                   Style="{StaticResource BodySecondary}" />
-                        <TextBlock Text="{Binding Reader.SyncMessage}" Style="{StaticResource BodySecondary}" />
-                        <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}" Style="{StaticResource DarkButton}"
-                                HorizontalAlignment="Left" Margin="0,4,0,4" />
-                <TextBlock Text="{Binding Reader.Status.Detail}" Style="{StaticResource BodySecondary}" />
-                </StackPanel></Expander>
-<ItemsControl ItemsSource="{Binding Errors}">
+                <TextBlock Text="{Binding Message}" AutomationProperties.LiveSetting="Polite">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Message}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ProgressBar Style="{StaticResource BusyIndicator}" AutomationProperties.Name="Saving configuration"
+                             Visibility="{Binding ApplyChangesCommand.IsRunning, Converter={StaticResource VisibleWhen}}" />
+                <WrapPanel Margin="0,8,0,0">
+
+                    <Button Content="Reset draft" ToolTip="Discard unsaved changes and reload the active configuration." Command="{Binding ResetDraftCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
+                    <Button Content="Reset selected gesture" ToolTip="Reset the selected gesture assignment." Command="{Binding ResetBindingCommand}" Style="{StaticResource DestructiveButton}" Margin="0,0,8,6" />
+                </WrapPanel>
+                <ItemsControl ItemsSource="{Binding Errors}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Margin="0,4,0,0" />
@@ -49,8 +57,8 @@
 
         <Border Style="{StaticResource Card}" Margin="0,0,0,14">
             <StackPanel>
-                <TextBlock Text="Choose a zone" Style="{StaticResource SectionTitle}" />
-                <TextBlock Text="{Binding ProfileLabel}" Style="{StaticResource BodySecondary}" Margin="0,3,0,0" />
+                <TextBlock Text="Touchpad zones" Style="{StaticResource SectionTitle}" />
+
                 <TextBlock Text="{Binding Preview.EmptyMessage}" Margin="0,4,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
@@ -68,15 +76,14 @@
                         <ColumnDefinition Width="16" />
                         <ColumnDefinition Width="2*" />
                     </Grid.ColumnDefinitions>
-                    <controls:TouchpadPreview DataContext="{Binding Preview}" MaxWidth="300" />
-                    <StackPanel Grid.Column="2">
+                    <controls:TouchpadPreview DataContext="{Binding Preview}" MaxWidth="378" />
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
                         <TextBlock Text="Selected zone" Style="{StaticResource BodySecondary}" />
                         <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Preview.Zones}"
                                   DisplayMemberPath="ToolTip" SelectedItem="{Binding Preview.SelectedZone, Mode=TwoWay}"
                                   AutomationProperties.Name="Selected touchpad zone" Margin="0,4,0,8" />
                         <StackPanel DataContext="{Binding Preview.SelectedZone}">
-                            <TextBlock Text="{Binding Name}" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="{Binding Status}" Style="{StaticResource BodySecondary}" />
+
                             <WrapPanel Margin="0,5,0,0">
                                 <TextBlock Text="{Binding Geometry.X, StringFormat='Left {0:P0}'}" Margin="0,0,8,3" />
                                 <TextBlock Text="{Binding Geometry.Y, StringFormat='Top {0:P0}'}" Margin="0,0,8,3" />
@@ -113,8 +120,9 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                     <Button Style="{StaticResource DestructiveButton}" AutomationProperties.Name="Restore Default Assignments"
-                            Command="{Binding RestoreDefaultAssignmentsCommand}" HorizontalAlignment="Left" Margin="0,10,0,0">
-                        <TextBlock Text="Restore Default Assignments" TextWrapping="Wrap" />
+                            Command="{Binding RestoreDefaultAssignmentsCommand}"
+                            ToolTip="Load the built-in assignments into the draft for this profile." HorizontalAlignment="Left" Margin="0,10,0,0">
+                        <TextBlock Text="Restore default assignments" TextWrapping="Wrap" />
                     </Button>
                 </StackPanel>
             </Border>
@@ -133,8 +141,8 @@
                             <CheckBox Style="{StaticResource DarkCheckBox}" Content="Enable assignment" IsChecked="{Binding Enabled}" Margin="0,0,12,6" />
                         </WrapPanel>
                         <WrapPanel Visibility="{Binding ShowShortcut, Converter={StaticResource VisibleWhen}}" Margin="0,8">
-                            <Button Content="Record Shortcut" Click="RecordShortcut" Style="{StaticResource PrimaryButton}" Margin="0,0,6,4"/>
-                            <Button Content="Clear" Click="ClearShortcut" Style="{StaticResource DarkButton}" Margin="0,0,0,4"/>
+                            <Button Content="Record shortcut" ToolTip="Capture the next key combination for this gesture." Click="RecordShortcut" Style="{StaticResource PrimaryButton}" Margin="0,0,6,4"/>
+                            <Button Content="Clear shortcut" Click="ClearShortcut" Style="{StaticResource DarkButton}" Margin="0,0,0,4"/>
                         </WrapPanel>
                         <StackPanel Visibility="{Binding ShowClipboard, Converter={StaticResource VisibleWhen}}" Margin="0,8">
                             <TextBlock Text="Selection direction" Style="{StaticResource BodySecondary}" />
@@ -152,7 +160,7 @@
                                           AutomationProperties.Name="Slide operation" Style="{StaticResource DarkDropDown}" Margin="0,4,0,8" />
                             </StackPanel>
                             <Expander Style="{StaticResource DarkExpander}" Header="Advanced controls" Margin="0,6"><StackPanel>
-<TextBlock Text="Sensitivity" Style="{StaticResource BodySecondary}" />
+                        <TextBlock Text="Sensitivity" Style="{StaticResource BodySecondary}" />
                             <TextBox Text="{Binding Sensitivity, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
                                      AutomationProperties.Name="Sensitivity override" />
                             <TextBlock Text="{Binding EffectiveSensitivity}" Style="{StaticResource BodySecondary}" Margin="0,0,0,4" />
@@ -176,7 +184,7 @@
                             <TextBlock Text="{Binding CursorNote}" Style="{StaticResource BodySecondary}" Margin="0,0,0,10" />
                             <Expander Style="{StaticResource DarkExpander}" Header="On-screen feedback">
                                 <StackPanel Margin="0,8,0,0">
-                                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Customize feedback" IsChecked="{Binding CustomFeedback}" />
+                                    <CheckBox Style="{StaticResource DarkCheckBox}" Content="Override widget settings" IsChecked="{Binding CustomFeedback}" />
                                     <TextBlock Text="{Binding FeedbackInheritance}" Style="{StaticResource BodySecondary}" Margin="0,4,0,6" />
                                     <StackPanel Visibility="{Binding CustomFeedback, Converter={StaticResource VisibleWhen}}">
                                         <CheckBox Style="{StaticResource DarkCheckBox}" Content="Show level feedback" IsChecked="{Binding FeedbackEnabled}" Margin="0,0,0,6" />

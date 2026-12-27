@@ -3,6 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:PadX.App.Controls">
     <UserControl.Resources>
+        <CornerRadius x:Key="PadRadius">18</CornerRadius>
+        <local:ZoneCornerConverter x:Key="ZoneCorners" />
+        <local:ZoneMarkConverter x:Key="ZoneMark" />
         <local:ZoneLabelVisibilityConverter x:Key="ZoneLabelVisibility" />
         <Style x:Key="ZoneRegion" TargetType="ListBoxItem">
             <Setter Property="local:ZoneMapPanel.Geometry" Value="{Binding Geometry}" />
@@ -17,13 +20,32 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Region" Background="{TemplateBinding Background}"
+                        <Border x:Name="Region" CornerRadius="{Binding Geometry, Converter={StaticResource ZoneCorners}, ConverterParameter={StaticResource PadRadius}}" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" ClipToBounds="True">
+                            <Grid>
+                            <Border x:Name="Highlight" CornerRadius="{Binding CornerRadius, ElementName=Region}" Background="#20B1FCEB" Opacity="0" />
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                    <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <MultiDataTrigger.EnterActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Highlight" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                                    </Storyboard></BeginStoryboard>
+                                </MultiDataTrigger.EnterActions>
+                                <MultiDataTrigger.ExitActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Highlight" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18" />
+                                    </Storyboard></BeginStoryboard>
+                                </MultiDataTrigger.ExitActions>
+                            </MultiDataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Region" Property="BorderBrush" Value="{StaticResource TextBrush}" />
                             </Trigger>
@@ -56,13 +78,24 @@
     </UserControl.Resources>
 
     <Grid HorizontalAlignment="Center" UseLayoutRounding="False">
-        <Border Background="{StaticResource TouchpadSurfaceBrush}" CornerRadius="18">
+        <Border Background="{StaticResource TouchpadSurfaceBrush}" CornerRadius="{StaticResource PadRadius}">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="13" ShadowDepth="3" Opacity=".22" />
             </Border.Effect>
         </Border>
-        <Border x:Name="PadMask" Background="{StaticResource TouchpadSurfaceBrush}" CornerRadius="18" IsHitTestVisible="False" />
+        <Border x:Name="PadMask" Background="{StaticResource TouchpadSurfaceBrush}" CornerRadius="{StaticResource PadRadius}" IsHitTestVisible="False" />
 
+        <Border CornerRadius="{StaticResource PadRadius}" IsHitTestVisible="False" Margin="3">
+            <Border.Background>
+                <DrawingBrush TileMode="Tile" Viewport="0,0,14,14" ViewportUnits="Absolute" Viewbox="0,0,14,14" ViewboxUnits="Absolute">
+                    <DrawingBrush.Drawing>
+                        <GeometryDrawing Brush="#38577F91">
+                            <GeometryDrawing.Geometry><EllipseGeometry Center="7,7" RadiusX="1" RadiusY="1" /></GeometryDrawing.Geometry>
+                        </GeometryDrawing>
+                    </DrawingBrush.Drawing>
+                </DrawingBrush>
+            </Border.Background>
+        </Border>
         <ListBox x:Name="Map" ItemsSource="{Binding Zones}" SelectedItem="{Binding SelectedZone, Mode=TwoWay}"
                  AutomationProperties.Name="Touchpad zones" AlternationCount="3"
                  ItemContainerStyle="{StaticResource ZoneRegion}" ClipToBounds="True">
@@ -82,7 +115,22 @@
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <Grid x:Name="LabelArea">
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="12"
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Viewbox MaxHeight="28" MaxWidth="28" StretchDirection="DownOnly">
+                            <Border Background="#6607101B" BorderBrush="#55D5F9FF" BorderThickness="1"
+                                    CornerRadius="8" Width="27" Height="27">
+                                <TextBlock FontFamily="{StaticResource DisplayFont}" FontSize="14" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock.Text>
+                                        <MultiBinding Converter="{StaticResource ZoneMark}">
+                                            <Binding Path="Geometry" />
+                                            <Binding Path="Name" />
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </Border>
+                        </Viewbox>
+                        <TextBlock Text="{Binding Name}" MaxWidth="78" TextTrimming="CharacterEllipsis" FontSize="12"
                                    Margin="5,0" TextAlignment="Center" VerticalAlignment="Center">
                             <TextBlock.Visibility>
                                 <MultiBinding Converter="{StaticResource ZoneLabelVisibility}">
@@ -91,12 +139,13 @@
                                 </MultiBinding>
                             </TextBlock.Visibility>
                         </TextBlock>
+                        </StackPanel>
                     </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
 
-        <Border CornerRadius="18" BorderBrush="{StaticResource ZoneOutlineBrush}" BorderThickness="1"
+        <Border CornerRadius="{StaticResource PadRadius}" BorderBrush="{StaticResource ZoneOutlineBrush}" BorderThickness="1"
                 IsHitTestVisible="False" />
         <Canvas x:Name="Handles" Visibility="Collapsed" />
     </Grid>

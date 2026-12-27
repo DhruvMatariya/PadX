@@ -9,7 +9,9 @@
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Resources/PadX.ico</ApplicationIcon>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,6 +24,11 @@
     <ProjectReference Include="../PadX.Actions/PadX.Actions.csproj" />
     <ProjectReference Include="../PadX.Reader/PadX.Reader.csproj" ReferenceOutputAssembly="false" />
     <Using Include="System.IO" />
+    <Using Remove="System.Windows.Forms;System.Drawing" />
+    <Resource Include="Resources/PadX.ico" />
+    <Resource Include="Resources/PadX.png" />
+    <Page Include="../PadX.Reader/Overlay/LevelWidget.xaml" Link="Controls/LevelWidget.xaml" />
+    <Compile Include="../PadX.Reader/Overlay/LevelWidget.xaml.cs" Link="Controls/LevelWidget.xaml.cs" />
   </ItemGroup>
 
   <!-- Compile the same navigation and view models for desktop and portable tests. -->

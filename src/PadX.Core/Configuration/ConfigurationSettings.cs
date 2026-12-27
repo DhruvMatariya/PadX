@@ -21,6 +21,11 @@ public sealed record FeedbackConfiguration
     public FeedbackTheme Theme { get; init; } = FeedbackTheme.Dark;
     public int? Width { get; init; }
     public int? Height { get; init; }
+    public WidgetDesign? VolumeWidget { get; init; }
+    public WidgetDesign? BrightnessWidget { get; init; }
+
+    public WidgetDesign? DesignFor(string actionId) =>
+        actionId == DefaultSlideConfiguration.Brightness ? BrightnessWidget : VolumeWidget;
 }
 
 public enum FeedbackPosition
@@ -35,7 +40,46 @@ public enum FeedbackTheme
 {
     Dark,
     Light,
-    System
+    System,
+    Capsule,
+    Spectrum
+}
+
+public enum WidgetLayout { Card, Capsule, Tile, Ribbon, Dial, Meter, Glass, Brick, Pocket, Halo, Frost, Twin }
+
+public enum WidgetEffect { None, Glass, Translucent, Radium, Glow }
+
+public enum WidgetPalette { Midnight, Porcelain, System, Aurora, Lagoon, Ember, Rose, Jade, Amber, Glacier, Graphite, Lilac }
+
+public sealed record WidgetAnchor(double X, double Y);
+
+public sealed record WidgetDesign
+{
+    public WidgetLayout? Layout { get; init; }
+    public WidgetEffect? Effect { get; init; }
+    public int? EffectStrength { get; init; }
+    public WidgetPalette? Palette { get; init; }
+    public string? Accent { get; init; }
+    public WidgetAnchor? Anchor { get; init; }
+    public bool ByTaskbar { get; init; }
+    public bool Rotated { get; init; }
+    public bool InTray { get; init; }
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+
+    public static WidgetLayout LegacyLayout(FeedbackTheme theme) =>
+        theme == FeedbackTheme.Capsule ? WidgetLayout.Capsule : WidgetLayout.Card;
+
+    public static WidgetPalette LegacyPalette(FeedbackTheme theme) => theme switch
+    {
+        FeedbackTheme.Light => WidgetPalette.Porcelain,
+        FeedbackTheme.System => WidgetPalette.System,
+        FeedbackTheme.Spectrum => WidgetPalette.Aurora,
+        _ => WidgetPalette.Midnight
+    };
+
+    public static bool IsAccent(string? text) => text is { Length: 7 } && text[0] == '#' &&
+        text.Skip(1).All(Uri.IsHexDigit);
 }
 
 public enum SensitivitySource { Binding, Zone, Profile, Global, BuiltIn }

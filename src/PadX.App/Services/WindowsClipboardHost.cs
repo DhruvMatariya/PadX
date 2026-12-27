@@ -105,8 +105,13 @@ internal sealed class WindowsClipboardHost : IDisposable
             AllowsTransparency = true, Background = Brushes.Transparent, IsHitTestVisible = false,
             Width = Math.Min(area.Width, 390), SizeToContent = SizeToContent.Height,
             Left = area.Left + Math.Max(0, (area.Width - 390) / 2), Top = Math.Max(area.Top, area.Bottom - 310),
-            Content = new Border { Background = new SolidColorBrush(Color.FromRgb(28, 33, 43)),
-                CornerRadius = new CornerRadius(14), Padding = new Thickness(16), Child = content }
+            Content = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(43, 38, 57)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(119, 107, 144)),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14), Child = content
+            }
         };
         window.SourceInitialized += (_, _) =>
         {
@@ -125,7 +130,7 @@ internal sealed class WindowsClipboardHost : IDisposable
 
     private static TextBlock Line(string text) => new()
     {
-        Text = text, Foreground = Brushes.White, FontSize = 14, Padding = new Thickness(8, 6, 8, 6),
+        Text = text, Foreground = Brushes.White, FontFamily = new FontFamily("Corbel, Segoe UI"), FontSize = 15, Padding = new Thickness(8, 6, 8, 6),
         TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight
     };
 
@@ -133,16 +138,20 @@ internal sealed class WindowsClipboardHost : IDisposable
     {
         Panel.Children.Clear();
         var entries = selection.Entries;
-        Panel.Children.Add(Line($"Clipboard History     {selection.Index + 1} / {entries.Count}"));
+        var heading = Line($"Clipboard history · {selection.Index + 1} of {entries.Count}");
+        heading.FontWeight = FontWeights.SemiBold;
+        Panel.Children.Add(heading);
         var first = Math.Clamp(selection.Index - 2, 0, Math.Max(0, entries.Count - 5));
         for (var i = first; i < Math.Min(first + 5, entries.Count); i++)
         {
             var row = Line($"{i + 1}   {entries[i].Preview}");
             if (i == selection.Index)
-                row.Background = new SolidColorBrush(Color.FromRgb(47, 92, 155));
+                row.Background = new SolidColorBrush(Color.FromRgb(80, 66, 110));
             Panel.Children.Add(row);
         }
-        Panel.Children.Add(Line(entries[selection.Index].IsText ? "Lift to copy · two fingers cancel" : "Unsupported · lift to close"));
+        var hint = Line(entries[selection.Index].IsText ? "Lift to copy · two fingers cancel" : "Unsupported · lift to close");
+        hint.Foreground = new SolidColorBrush(Color.FromRgb(195, 187, 210));
+        Panel.Children.Add(hint);
         overlay ??= Card(Panel);
         if (!overlay.IsVisible)
             overlay.Show();

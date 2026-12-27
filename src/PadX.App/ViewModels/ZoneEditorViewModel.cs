@@ -113,10 +113,15 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
             number++;
 
         var geometry = ZoneEditorGeometry.FindPlacement($"zone-{number}", zones.Select(zone => zone.Geometry).ToArray());
-        var added = new EditableZone(new(geometry, $"Zone {number}", []));
+        if (geometry is null)
+        {
+            Message = "The touchpad is full. Resize or remove a zone to make space.";
+            return;
+        }
+        var added = CreateEditable(new(geometry, $"Zone {number}", []));
         AddDraftZone(added);
         SelectedZone = added;
-        Message = SelectedZoneOverlaps ? "No clear space fits a new zone. This zone overlaps an existing region." : null;
+        Message = null;
         Refresh();
     }
 
@@ -267,6 +272,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
             : ZoneEditorGeometry.Resize(edit.Start, edit.Edges, dx, dy);
         if (ZoneEditorGeometry.IsValid(next, edit.Start))
         {
+            next = edit.Zone.Constrain(next);
             edit.Zone.UpdateGeometry(next);
             if (next != edit.Start && !IsDirty)
             {
@@ -343,7 +349,7 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
     {
         foreach (var zone in zones)
             zone.DraftChanged -= DraftChanged;
-        zones = new(replacement.Select(zone => new EditableZone(zone)));
+        zones = new(replacement.Select(CreateEditable));
         foreach (var zone in zones)
             zone.DraftChanged += DraftChanged;
         // Publish a complete collection before restoring the selection shared by the map and list.
@@ -352,6 +358,9 @@ internal sealed partial class ZoneEditorViewModel : ObservableObject, IDisposabl
         selectedZone = zones.FirstOrDefault(zone => zone.Geometry.Id == id) ?? zones.FirstOrDefault();
         OnPropertyChanged(nameof(SelectedZone));
     }
+
+    private EditableZone CreateEditable(ZoneConfiguration source) =>
+        new(source, () => zones.Where(z => z.Geometry.Id != source.Geometry.Id).Select(z => z.Geometry));
 
     private void AddDraftZone(EditableZone zone)
     {

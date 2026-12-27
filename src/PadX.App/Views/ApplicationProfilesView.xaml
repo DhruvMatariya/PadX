@@ -6,54 +6,16 @@
     </UserControl.Resources>
     <StackPanel>
         <TextBlock Text="Application Profiles" Style="{StaticResource PageTitle}" />
-        <TextBlock Text="Use different zones and gestures depending on which application is in the foreground."
-                   Style="{StaticResource BodySecondary}" Margin="0,6,0,16" />
+        <TextBlock Text="Choose a profile to assign apps. PadX switches profiles when you change windows."
+                   Style="{StaticResource PageDescription}" />
 
-        <Border Style="{StaticResource Card}" Margin="0,0,0,12"><StackPanel>
-                    <TextBlock Text="Find an application" Style="{StaticResource SectionTitle}" Margin="0,12,0,6" />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Clear search" Command="{Binding ClearSearchCommand}"
-                                Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
-                        <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
-                                 AutomationProperties.Name="Search applications by name or executable"
-                                 Style="{StaticResource DarkTextInput}" />
-                    </DockPanel>
-                    <TextBlock Text="{Binding DiscoveryStatus}" Style="{StaticResource BodySecondary}" Margin="0,5"
-                               AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="{Binding DiscoveryError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
-                    <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedApplication, Mode=TwoWay}"
-                             AutomationProperties.Name="Installed applications" MaxHeight="194" Background="Transparent"
-                             BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             ItemContainerStyle="{StaticResource SidebarItem}">
-                        <ListBox.InputBindings>
-                            <KeyBinding Key="Enter" Command="{Binding AssignApplicationCommand}" />
-                        </ListBox.InputBindings>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <DockPanel ToolTip="{Binding Path}">
-                                    <Image Source="{Binding Icon}" Width="28" Height="28" Margin="0,0,12,0" />
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding Description}" Style="{StaticResource BodySecondary}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </DockPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <WrapPanel Margin="0,8,0,0">
-                        <Button Content="Add selected app" Command="{Binding AssignApplicationCommand}"
-                                Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
-                        <Button Content="Clear selection" Command="{Binding ClearSelectionCommand}"
-                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                        <Button Content="Refresh" Command="{Binding RefreshApplicationsCommand}"
-                                Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                    </WrapPanel>
-            <TextBlock Text="{Binding SelectedApplication.Name, StringFormat='Selected · {0}'}" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap"/>
-            <TextBlock Text="Select an app, then create a profile or choose an existing profile and add the app." Style="{StaticResource BodySecondary}"/>
-        </StackPanel></Border>
         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
             <StackPanel>
-                <TextBlock Text="Profiles" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                <DockPanel Margin="0,0,0,10">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="+  New profile"
+                            Click="NewProfile" IsEnabled="{Binding CanSelect}" />
+                    <TextBlock Text="Profiles" VerticalAlignment="Center" Style="{StaticResource SectionTitle}" />
+                </DockPanel>
                 <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
                          IsEnabled="{Binding CanSelect}" AutomationProperties.Name="Application profiles"
                          BorderThickness="0" Background="Transparent" MaxHeight="210"
@@ -65,7 +27,27 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFallback}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <Button Style="{StaticResource DarkButton}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Padding="7" MinWidth="32" Content="&#xE70F;" Click="RenameProfile"
+                                            ToolTip="Rename profile" AutomationProperties.Name="{Binding Label, StringFormat='Rename {0}'}" />
+                                    <Button Style="{StaticResource DarkButton}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Padding="7" MinWidth="32" Content="&#xE74D;" Click="DeleteProfile" Margin="6,0,0,0"
+                                            Foreground="{StaticResource ErrorBrush}" ToolTip="Delete profile"
+                                            AutomationProperties.Name="{Binding Label, StringFormat='Delete {0}'}" />
+                                </StackPanel>
+                                <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8A9;"
+                                           Margin="0,0,12,0" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </DockPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -82,45 +64,26 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <WrapPanel Margin="0,8,0,0">
-                    <Button Content="New Profile" Command="{Binding CreateProfileCommand}"
-                            Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                    <Button Content="Delete Profile" Command="{Binding DeleteProfileCommand}"
-                            Style="{StaticResource DestructiveButton}" Margin="0,0,0,6" />
-                </WrapPanel>
-            </StackPanel>
-        </Border>
-
-        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
-            <StackPanel>
-                <TextBlock Text="{Binding SelectedProfile.Label}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
-                <TextBlock Text="Used when the foreground executable is unknown or no enabled profile matches. Edit its layout and assignments in Zone Editor or Gestures &amp; Actions."
+                <TextBlock Text="Global applies whenever an app has no matching profile."
                            Visibility="{Binding IsFallback, Converter={StaticResource VisibleWhen}}"
                            Style="{StaticResource BodySecondary}" Margin="0,6,0,0" />
-                <StackPanel IsEnabled="{Binding CanEdit}">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsFallback}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-                    <TextBlock Text="Display name" Style="{StaticResource BodySecondary}" Margin="0,12,0,4" />
-                    <TextBox Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}"
-                             AutomationProperties.Name="Profile display name" Padding="8,6"
-                             Style="{StaticResource DarkTextInput}" />
-                    <TextBlock Text="{Binding NameError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
-                    <CheckBox Content="Enabled" IsChecked="{Binding Enabled}" Style="{StaticResource DarkCheckBox}" Margin="0,8,0,14" />
-                    <TextBlock Text="Assigned applications" Style="{StaticResource SectionTitle}" />
-                    <TextBlock Text="Add one or more apps. All tabs in a browser share its profile."
-                               Style="{StaticResource BodySecondary}" Margin="0,4,0,8" />
+            </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Card}" Margin="0,0,0,12"
+                Visibility="{Binding CanShowAssignments, Converter={StaticResource VisibleWhen}}">
+            <StackPanel IsEnabled="{Binding CanEdit}" IsVisibleChanged="AssignmentsVisibilityChanged">
+                <DockPanel Margin="0,0,0,8">
+                    <CheckBox DockPanel.Dock="Right" Content="Enabled" IsChecked="{Binding Enabled}"
+                              Style="{StaticResource DarkCheckBox}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding DisplayName, StringFormat='Apps for {0}'}" TextTrimming="CharacterEllipsis"
+                               Style="{StaticResource SectionTitle}" />
+                </DockPanel>
+                <TextBlock Text="{Binding RulesError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
                     <ItemsControl ItemsSource="{Binding AssignedApps}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <DockPanel Margin="0,0,0,6">
-                                    <Button Content="Remove" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                                    <Button Content="&#xE711;" ToolTip="Remove from profile" DockPanel.Dock="Right" Style="{StaticResource DarkButton}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Padding="7" MinWidth="32"
                                             Command="{Binding DataContext.RemoveRuleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Rule}"
                                             AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" Margin="12,0,0,0" />
                                     <TextBlock Text="{Binding Name}" ToolTip="{Binding Rule.Identity}" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -128,11 +91,56 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Expander Header="Advanced · portable apps" Style="{StaticResource DarkExpander}"><StackPanel>                        <Button Content="Browse for executable…" Command="{Binding BrowseApplicationCommand}"
+                <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,10,0,12" />
+                    <TextBlock Text="Find apps" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" ToolTip="Clear search" AutomationProperties.Name="Clear search" Command="{Binding ClearSearchCommand}"
+                                Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
+                        <TextBox x:Name="AppSearch" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
+                                 AutomationProperties.Name="Search applications by name or executable"
+                                 ToolTip="Search by app name or executable name."
+                                 Style="{StaticResource DarkTextInput}" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding DiscoveryStatus}" Style="{StaticResource BodySecondary}" Margin="0,5"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <ProgressBar Style="{StaticResource BusyIndicator}" AutomationProperties.Name="Finding installed applications"
+                                 Visibility="{Binding Loading, Converter={StaticResource VisibleWhen}}" />
+                    <TextBlock Text="{Binding DiscoveryError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+                    <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedApplication, Mode=TwoWay}"
+                             AutomationProperties.Name="Installed applications" MaxHeight="166" Background="Transparent"
+                             BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource SidebarItem}">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding AssignApplicationCommand}" />
+                        </ListBox.InputBindings>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel ToolTip="{Binding Path}">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Padding="7" MinWidth="32" Content="&#xE711;"
+                                            Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource VisibleWhen}}"
+                                            Command="{Binding DataContext.ClearSelectionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                            ToolTip="Clear selection" AutomationProperties.Name="Clear selection" />
+                                    <Image Source="{Binding Icon}" Width="28" Height="28" Margin="0,0,12,0" />
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource BodySecondary}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                <Button Content="+  Add selected app" HorizontalAlignment="Left" Command="{Binding AssignApplicationCommand}"
+                        Style="{StaticResource DarkButton}" Margin="0,8,0,10" />
+                    <Expander Header="Portable apps" Style="{StaticResource DarkExpander}"><StackPanel>
+                        <Button Content="Browse for executable…" Command="{Binding BrowseApplicationCommand}"
                                 Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
 
                     <DockPanel Margin="0,4,0,0">
-                        <Button DockPanel.Dock="Right" Content="Add Rule" Command="{Binding AddRuleCommand}"
+                        <Button DockPanel.Dock="Right" Content="Add executable name" ToolTip="Add the typed executable name to the selected profile." Command="{Binding AddRuleCommand}"
                                 Style="{StaticResource DarkButton}" Margin="8,0,0,0" />
                         <TextBox Text="{Binding RuleText, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
                                  AutomationProperties.Name="Executable name" Style="{StaticResource DarkTextInput}">
@@ -144,19 +152,17 @@
                     </StackPanel></Expander>
                     <TextBlock Text="{Binding RuleError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="{Binding RulesError}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+
                     <TextBlock Text="{Binding MatchOrderNotice}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
-                    <TextBlock Text="After applying, edit this profile’s zones and assignments in Zone Editor or Gestures &amp; Actions."
-                               Style="{StaticResource BodySecondary}" Margin="0,8,0,0" />
-                </StackPanel>
             </StackPanel>
         </Border>
-
         <Border Style="{StaticResource Card}">
             <StackPanel>
-                <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SaveStatus}" />
                 <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" Margin="0,4,0,0"
                            AutomationProperties.LiveSetting="Polite" />
+                <ProgressBar Style="{StaticResource BusyIndicator}" AutomationProperties.Name="Saving configuration"
+                             Visibility="{Binding ApplyChangesCommand.IsRunning, Converter={StaticResource VisibleWhen}}" />
                 <ItemsControl ItemsSource="{Binding Errors}" Margin="0,0,0,6">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -164,16 +170,12 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <WrapPanel>
-                    <Button Content="Apply and Save" Command="{Binding ApplyChangesCommand}"
-                            Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
-                    <Button Content="Reload Active Profiles" Command="{Binding ReloadActiveProfilesCommand}"
-                            Style="{StaticResource DarkButton}" Margin="0,0,8,6" />
-                    <Button Content="Retry Sync" Command="{Binding Reader.RetrySyncCommand}"
-                            Style="{StaticResource DarkButton}" Margin="0,0,0,6" />
-                </WrapPanel>
-<Button Content="Configure gestures" Command="{Binding DataContext.OpenGesturesCommand, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource DarkButton}" Margin="0,4,8,4" />
-                <TextBlock Text="{Binding Reader.SyncMessage}" Style="{StaticResource BodySecondary}" />
+                <DockPanel Visibility="{Binding ShowSaveActions, Converter={StaticResource VisibleWhen}}">
+                    <Button Content="Save" DockPanel.Dock="Right" MinWidth="104" Style="{StaticResource PrimaryButton}"
+                            Command="{Binding ApplyChangesCommand}" ToolTip="Save all profile changes and sync with Reader" />
+                    <Button Content="Discard changes" HorizontalAlignment="Left" Style="{StaticResource DarkButton}"
+                            Command="{Binding ReloadActiveProfilesCommand}" />
+                </DockPanel>
             </StackPanel>
         </Border>
     </StackPanel>

@@ -4,9 +4,10 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
-using Microsoft.Win32;
+using System.Windows.Media.Animation;
 using PadX.Core;
 using PadX.Core.Configuration;
+using PadX.Presentation;
 
 namespace PadX.Reader.Overlay;
 
@@ -16,45 +17,66 @@ internal partial class LevelOverlayWindow : Window
     private const int PassThrough = 0x00000020;
     private const int ToolWindow = 0x00000080;
     private const int NoActivate = 0x08000000;
-    private static readonly Appearance Volume = new("Volume", "#A5C9FF", "#364560", "#1758AA", "#DCEBFE",
-        "M 2,9 H 6 L 12,4 V 20 L 6,15 H 2 Z M 15,9 Q 18,12 15,15 M 18,6 Q 24,12 18,18");
-    private static readonly Appearance Brightness = new("Brightness", "#FFD18B", "#594631", "#904A0D", "#FAE9D2",
-        "M 16,12 A 4,4 0 1 1 8,12 A 4,4 0 1 1 16,12 M 12,2 V 5 M 12,19 V 22 M 2,12 H 5 M 19,12 H 22 M 5,5 L 7,7 M 17,17 L 19,19 M 5,19 L 7,17 M 17,7 L 19,5");
-    private Appearance? current;
     private FeedbackConfiguration settings = new();
-    private bool lightTheme;
+    private WidgetDesign? design;
     private bool observingDisplay;
 
-    public LevelOverlayWindow() => InitializeComponent();
+    private readonly ScaleTransform scale = new();
 
-    internal void ShowLevel(LevelFeedback feedback)
+    public LevelOverlayWindow()
     {
-        var appearance = feedback.ActionType == DefaultSlideConfiguration.Brightness ? Brightness : Volume;
-        var themeChanged = current is null || settings.Theme != feedback.Settings.Theme;
-        settings = feedback.Settings;
-        if (themeChanged)
-            lightTheme = UsesLightTheme(settings.Theme);
-        if (current != appearance || themeChanged)
-        {
-            current = appearance;
-            Label.Text = appearance.Label;
-            LevelIcon.Data = appearance.Geometry;
-            LevelIcon.Stroke = Level.Foreground = lightTheme ? appearance.LightAccent : appearance.DarkAccent;
-            IconTile.Background = lightTheme ? appearance.LightTile : appearance.DarkTile;
-            Card.Background = lightTheme ? BrushFrom("#F9FFFFFF") : BrushFrom("#F423252B");
-            Card.BorderBrush = lightTheme ? BrushFrom("#FFD6D9DF") : BrushFrom("#574B505C");
-            Label.Foreground = Percent.Foreground = lightTheme ? Brushes.Black : BrushFrom("#F2F4F8");
-            Level.Background = lightTheme ? BrushFrom("#FFDDE2E9") : BrushFrom("#454752");
-        }
+        InitializeComponent();
+        Widget.RenderTransformOrigin = new Point(.5, .5);
+        Widget.RenderTransform = scale;
+    }
 
-        Width = settings.Width ?? 264;
-        Height = settings.Height ?? 78;
-        Card.Padding = Height < 64 ? new Thickness(12, 5, 12, 5) : new Thickness(14, 12, 14, 12);
-        Level.Value = feedback.Percent;
-        Percent.Text = $"{feedback.Percent}%";
+    internal void ShowLevel(LevelFeedback feedback, TimeSpan remaining)
+    {
+        settings = feedback.Settings;
+        design = settings.DesignFor(feedback.ActionType);
+        Widget.Theme = settings.Theme;
+        Widget.Design = design;
+        var size = LevelWidget.DefaultSize(design?.Layout ?? WidgetDesign.LegacyLayout(settings.Theme));
+        var contentSize = new Size(design?.Width ?? settings.Width ?? size.Width, design?.Height ?? settings.Height ?? size.Height);
+        var footprint = LevelWidget.Footprint(contentSize, design?.Rotated == true);
+        Width = footprint.Width;
+        Height = footprint.Height;
+        Widget.SetCompact(contentSize.Height < 64 || contentSize.Width < 160);
+        Widget.UpdateLevel(feedback.ActionType, feedback.Percent);
         Position();
+        AnimateVisibility(remaining);
         if (!IsVisible)
             Show();
+    }
+
+    private void AnimateVisibility(TimeSpan remaining)
+    {
+        if (!SystemParameters.ClientAreaAnimation || remaining.TotalMilliseconds < 80)
+        {
+            Widget.BeginAnimation(OpacityProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            return;
+        }
+
+        // Retarget the fade on fresh input without replaying the entrance.
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        if (!IsVisible)
+        {
+            var pop = new DoubleAnimation(.92, 1, TimeSpan.FromMilliseconds(Math.Min(190, remaining.TotalMilliseconds * .4)))
+                { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        }
+        var fade = new DoubleAnimationUsingKeyFrames();
+        var rise = TimeSpan.FromMilliseconds(Math.Min(IsVisible ? 65 : 120, remaining.TotalMilliseconds * .25));
+        var fall = TimeSpan.FromMilliseconds(Math.Min(155, remaining.TotalMilliseconds * .3));
+        fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(IsVisible ? Widget.Opacity : .15, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        fade.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(rise), ease));
+        fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(remaining - fall)));
+        fade.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(remaining),
+            new CubicEase { EasingMode = EasingMode.EaseInOut }));
+        Widget.BeginAnimation(OpacityProperty, fade);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -92,34 +114,10 @@ internal partial class LevelOverlayWindow : Window
 
     private void Position()
     {
-        var area = SystemParameters.WorkArea;
-        const int margin = 24;
-        Left = settings.Position switch
-        {
-            FeedbackPosition.BottomLeft => area.Left + Math.Min(margin, Math.Max(0, area.Width - Width)),
-            FeedbackPosition.BottomRight => Math.Max(area.Left, area.Right - Width - margin),
-            _ => area.Left + Math.Max(0, (area.Width - Width) / 2)
-        };
-        Top = settings.Position == FeedbackPosition.TopCenter ? area.Top + margin :
-            Math.Max(area.Top, area.Bottom - Height - margin);
+        var point = WidgetPlacement.Resolve(SystemParameters.WorkArea, new Size(Width, Height), settings.Position, design);
+        Left = point.X;
+        Top = point.Y;
     }
-
-    private static bool UsesLightTheme(FeedbackTheme theme)
-    {
-        if (theme != FeedbackTheme.System)
-            return theme == FeedbackTheme.Light;
-        try
-        {
-            return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                "AppsUseLightTheme", 1) is not 0;
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
-        {
-            return true;
-        }
-    }
-
-    private static Brush BrushFrom(string color) => Frozen(new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)));
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern int GetWindowLongW(nint window, int index);
@@ -127,22 +125,5 @@ internal partial class LevelOverlayWindow : Window
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern int SetWindowLongW(nint window, int index, int value);
 
-    private sealed class Appearance(string label, string darkAccent, string darkTile, string lightAccent,
-        string lightTile, string geometry)
-    {
-        public string Label { get; } = label;
-        public Brush DarkAccent { get; } = BrushFrom(darkAccent);
-        public Brush DarkTile { get; } = BrushFrom(darkTile);
-        public Brush LightAccent { get; } = BrushFrom(lightAccent);
-        public Brush LightTile { get; } = BrushFrom(lightTile);
-        public Geometry Geometry { get; } = Frozen(System.Windows.Media.Geometry.Parse(geometry));
-
-    }
-
-    private static T Frozen<T>(T value) where T : Freezable
-    {
-        value.Freeze();
-        return value;
-    }
 }
 #endif

@@ -17,7 +17,6 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
     [ObservableProperty] private ReaderStatus status;
     [ObservableProperty] private string diagnosticText = "";
     [ObservableProperty] private bool needsRestart;
-    [ObservableProperty] private string? syncMessage;
     [ObservableProperty] private string? lastAcknowledgedRevision;
 
     public ReaderControlsViewModel(IReaderProcessManager manager, IUiDispatcher dispatcher, ReaderDiagnosticBuffer diagnostics,
@@ -37,38 +36,19 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
     public string SyncStatus => application?.SavedRevision is not { } revision
         ? Status.LoadedRevision is null ? "No Reader revision acknowledged." : "Reader acknowledged its startup configuration."
         : Status.State != ReaderState.Running ? "Saved. Reader will load it when started."
-        : Status.LoadedRevision == revision ? "Reader is synchronized." : "Saved. Reader has not acknowledged this revision.";
+        : Status.LoadedRevision == revision ? "Reader is synchronized." : "Saved. Reader sync pending.";
 
     private void OnSaved() => dispatcher.Post(() =>
     {
         if (!disposed)
         {
-            SyncMessage = null;
             RefreshSyncStatus();
         }
     });
 
-    private bool CanRetrySync() => application?.SavedRevision is { } revision &&
-        Status.State == ReaderState.Running && Status.LoadedRevision != revision;
-
-    [RelayCommand(CanExecute = nameof(CanRetrySync))]
-    private async Task RetrySyncAsync(CancellationToken cancellationToken)
-    {
-        if (!CanRetrySync() || application is null)
-            return;
-        try
-        {
-            var result = await application.RetryAsync(cancellationToken);
-            if (!disposed)
-                SyncMessage = result.Detail;
-        }
-        catch (OperationCanceledException) { }
-    }
-
     private void RefreshSyncStatus()
     {
         OnPropertyChanged(nameof(SyncStatus));
-        RetrySyncCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanStart() => Status.State is ReaderState.Stopped or ReaderState.Failed;
@@ -130,6 +110,5 @@ internal sealed partial class ReaderControlsViewModel : ObservableObject, IDispo
         manager.StatusChanged -= OnStatus;
         if (application is not null)
             application.SavedChanged -= OnSaved;
-        RetrySyncCommand.Cancel();
     }
 }
