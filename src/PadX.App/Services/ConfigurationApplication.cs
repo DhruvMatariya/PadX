@@ -9,7 +9,7 @@ internal sealed record ConfigurationApplicationResult(ConfigurationResult Deskto
         : Reader?.State switch
         {
             ReaderSyncState.Acknowledged => "Saved and applied. Reader acknowledged the configuration for new contacts.",
-            ReaderSyncState.Failed => $"Saved and applied on the desktop. Reader is not synchronized. {Reader.Detail} Use Retry Sync.",
+            ReaderSyncState.Failed => $"Saved. Reader was not synchronized on the first attempt. {Reader.Detail}",
             _ => "Saved and applied on the desktop. Reader will load this configuration when it starts."
         };
 }
@@ -20,6 +20,7 @@ internal sealed class ConfigurationApplication(IPadXConfigurationManager manager
     private readonly SemaphoreSlim operations = new(1, 1);
     private readonly CancellationTokenSource stopping = new();
     private string? savedRevision;
+    private int generation;
     public string? SavedRevision => Volatile.Read(ref savedRevision);
     public event Action? SavedChanged;
 
@@ -38,22 +39,38 @@ internal sealed class ConfigurationApplication(IPadXConfigurationManager manager
             var revision = ConfigurationRevision.Compute(applied);
             Volatile.Write(ref savedRevision, revision);
             SavedChanged?.Invoke();
-            return new(result, await SendAsync(revision, token.Token).ConfigureAwait(false));
+            int current = ++generation;
+            var sync = await SendAsync(revision, token.Token).ConfigureAwait(false);
+            if (sync.State == ReaderSyncState.Failed)
+                _ = RetryInBackgroundAsync(current, revision, stopping.Token);
+            return new(result, sync);
         }
         finally { operations.Release(); }
     }
 
-    public async Task<ReaderSyncResult> RetryAsync(CancellationToken cancellationToken)
+    private async Task RetryInBackgroundAsync(int current, string revision, CancellationToken token)
     {
-        using var token = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping.Token);
-        await operations.WaitAsync(token.Token).ConfigureAwait(false);
         try
         {
-            return SavedRevision is { } revision
-                ? await SendAsync(revision, token.Token).ConfigureAwait(false)
-                : new(ReaderSyncState.Offline, "Apply a saved configuration before retrying.");
+            int seconds = 1;
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(seconds), token).ConfigureAwait(false);
+                await operations.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    if (generation != current || reader?.Status.State != ReaderState.Running ||
+                        reader.Status.LoadedRevision == revision)
+                        return;
+                    var result = await SendAsync(revision, token).ConfigureAwait(false);
+                    if (result.State != ReaderSyncState.Failed)
+                        return;
+                }
+                finally { operations.Release(); }
+                seconds = Math.Min(seconds * 2, 30);
+            }
         }
-        finally { operations.Release(); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private async Task<ReaderSyncResult> SendAsync(string revision, CancellationToken token)

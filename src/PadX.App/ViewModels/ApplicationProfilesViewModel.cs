@@ -92,7 +92,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
-            DiscoveryError = $"Discovery failed. Refresh or browse for an executable. {error.Message}";
+            DiscoveryError = $"Discovery failed. Browse for an executable under Portable apps. {error.Message}";
         }
         finally
         {
@@ -175,6 +175,8 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     }
 
     public ReaderControlsViewModel? Reader { get; }
+    public bool ShowSaveActions => CanShowAssignments || IsDirty || HasConflict || saving;
+    public bool CanShowAssignments => SelectedProfile is { IsFallback: false };
     public bool CanEdit => !saving && SelectedProfile is { IsFallback: false };
     public bool CanSelect => !saving;
     public bool IsFallback => SelectedProfile?.IsFallback == true;
@@ -256,7 +258,8 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
 
     internal void FollowProfile(string? id)
     {
-        EnsureDiscovery();
+        if (discovery != null && !Loading)
+            RefreshApplicationsCommand.Execute(null);
         if (!saving)
             Observe(manager.GetCurrent());
         if (!IsDirty && !HasConflict)
@@ -288,7 +291,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             DisplayName = app.Name;
             Assign(app);
         }
-        Message = "Choose apps and save this profile before configuring gestures.";
+        Message = "Add at least one application, then select Save.";
     }
 
     [RelayCommand(CanExecute = nameof(CanModify))]
@@ -459,6 +462,8 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             .. manager.Validate(draft).Select(error => $"{error.Path} · {error.Message}"),
             .. pending.Select(item => $"Add or clear the pending executable name in {item.Profile.DisplayName}.")
         ];
+        OnPropertyChanged(nameof(ShowSaveActions));
+        OnPropertyChanged(nameof(CanShowAssignments));
         OnPropertyChanged(nameof(CanEdit));
         OnPropertyChanged(nameof(CanSelect));
         OnPropertyChanged(nameof(HasApplicationProfiles));

@@ -2,11 +2,13 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PadX.App.Services;
+using PadX.Core;
 using PadX.Core.Configuration;
 
 namespace PadX.App.ViewModels;
 
 internal sealed record SettingsChoice<T>(T Value, string Label);
+internal sealed record PaletteChoice(WidgetPalette Value, string Label, string Swatch);
 
 internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
 {
@@ -24,6 +26,9 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool feedbackEnabled;
     [ObservableProperty] private FeedbackPosition feedbackPosition;
     [ObservableProperty] private FeedbackTheme feedbackTheme;
+    [ObservableProperty] private string widgetAction = DefaultSlideConfiguration.Volume;
+    private WidgetDesign? volumeWidget;
+    private WidgetDesign? brightnessWidget;
     [ObservableProperty] private string duration = "";
     [ObservableProperty] private string feedbackWidth = "";
     [ObservableProperty] private string feedbackHeight = "";
@@ -53,14 +58,145 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     public ReaderControlsViewModel? Reader { get; }
-    public IReadOnlyList<SettingsChoice<FeedbackPosition>> Positions { get; } =
-        [new(FeedbackPosition.BottomCenter, "Bottom center"), new(FeedbackPosition.TopCenter, "Top center"),
-         new(FeedbackPosition.BottomLeft, "Bottom left"), new(FeedbackPosition.BottomRight, "Bottom right")];
-    public IReadOnlyList<SettingsChoice<FeedbackTheme>> Themes { get; } =
-        [new(FeedbackTheme.Dark, "Dark"), new(FeedbackTheme.Light, "Light"), new(FeedbackTheme.System, "Follow Windows")];
+    public IReadOnlyList<SettingsChoice<string>> WidgetActions { get; } =
+        [new(DefaultSlideConfiguration.Volume, "Volume"), new(DefaultSlideConfiguration.Brightness, "Brightness")];
+
+    public IReadOnlyList<SettingsChoice<WidgetLayout>> FeaturedLayouts { get; } =
+        [new(WidgetLayout.Card, "Card"), new(WidgetLayout.Capsule, "Capsule"),
+         new(WidgetLayout.Tile, "Icon tile"), new(WidgetLayout.Ribbon, "Ribbon")];
+
+    public IEnumerable<SettingsChoice<WidgetLayout>> WidgetLayouts => FeaturedLayouts.Concat(
+        [new(WidgetLayout.Dial, "Dial"), new(WidgetLayout.Meter, "Segment meter"),
+         new(WidgetLayout.Glass, "Liquid glass"), new(WidgetLayout.Brick, "Brick"),
+         new(WidgetLayout.Pocket, "Pocket"), new(WidgetLayout.Halo, "Halo"),
+         new(WidgetLayout.Frost, "Frost"), new(WidgetLayout.Twin, "Twin rail")]);
+
+    public IReadOnlyList<PaletteChoice> WidgetPalettes { get; } =
+        [new(WidgetPalette.Midnight, "Midnight", "#555069"), new(WidgetPalette.Porcelain, "Porcelain", "#E5EAF7"),
+         new(WidgetPalette.System, "Windows", "#8999B0"), new(WidgetPalette.Aurora, "Aurora", "#A486E8"),
+         new(WidgetPalette.Lagoon, "Lagoon", "#79C7BE"), new(WidgetPalette.Ember, "Ember", "#E2A487")];
+
+    public IReadOnlyList<SettingsChoice<string>> WidgetAccents { get; } =
+        [new("#C4A7FF", "Lavender"), new("#8ABFFF", "Glacier"), new("#88E5CE", "Mint"),
+         new("#FFD287", "Honey"), new("#FFAAA1", "Coral"), new("#F7A8DB", "Orchid")];
+
+    [RelayCommand]
+    private void SetWidgetAccent(string? color) => WidgetAccent = color ?? "";
+
+    public IEnumerable<PaletteChoice> MoreWidgetPalettes => WidgetPalettes.Concat(
+        [new(WidgetPalette.Rose, "Rose", "#DF8AA9"), new(WidgetPalette.Jade, "Jade", "#70D398"),
+         new(WidgetPalette.Amber, "Amber", "#EABE65"), new(WidgetPalette.Glacier, "Glacier", "#8BBEFF"),
+         new(WidgetPalette.Graphite, "Graphite", "#9A9DAA"), new(WidgetPalette.Lilac, "Lilac", "#D0B0F5")]);
+
+    public WidgetDesign? ActiveWidget => WidgetAction == DefaultSlideConfiguration.Brightness ? brightnessWidget : volumeWidget;
+
+    public WidgetLayout ActiveWidgetLayout
+    {
+        get => ActiveWidget?.Layout ?? WidgetDesign.LegacyLayout(FeedbackTheme);
+        set => ChangeWidget((ActiveWidget ?? new()) with { Layout = value });
+    }
+
+    public WidgetPalette ActiveWidgetPalette
+    {
+        get => ActiveWidget?.Palette ?? WidgetDesign.LegacyPalette(FeedbackTheme);
+        set => ChangeWidget((ActiveWidget ?? new()) with { Palette = value });
+    }
+
+    public IReadOnlyList<WidgetEffect> WidgetEffects { get; } = Enum.GetValues<WidgetEffect>();
+    public WidgetEffect ActiveEffect
+    {
+        get => ActiveWidget?.Effect ?? WidgetEffect.None;
+        set => ChangeWidget((ActiveWidget ?? new()) with { Effect = value == WidgetEffect.None ? null : value });
+    }
+
+    public bool HasEffect => ActiveEffect != WidgetEffect.None;
+    public int EffectStrength
+    {
+        get => ActiveWidget?.EffectStrength ?? 60;
+        set => ChangeWidget((ActiveWidget ?? new()) with { EffectStrength = value });
+    }
+
+    public string WidgetAccent
+    {
+        get => ActiveWidget?.Accent ?? "";
+        set => ChangeWidget((ActiveWidget ?? new()) with { Accent = string.IsNullOrWhiteSpace(value) ? null : value.Trim() });
+    }
+
+    public string? WidgetAccentError => WidgetAccent.Length == 0 || WidgetDesign.IsAccent(WidgetAccent)
+        ? null : "Enter a color in #RRGGBB format.";
+
+    public bool WidgetByTaskbar
+    {
+        get => ActiveWidget?.ByTaskbar == true;
+        set => ChangeWidget((ActiveWidget ?? new()) with { ByTaskbar = value });
+    }
+
+    public bool WidgetInTray
+    {
+        get => ActiveWidget?.InTray == true;
+        set => ChangeWidget((ActiveWidget ?? new()) with { InTray = value });
+    }
+
+    public string WidgetPlacementStatus => WidgetInTray ? "Opens from the PadX notification-area icon" : WidgetByTaskbar ? "Beside the Windows taskbar"
+        : ActiveWidget?.Anchor is not null ? "Custom screen position" : "Default screen position";
+
+    public void PlaceWidget(WidgetAnchor anchor, bool rotated, int? width = null, int? height = null) =>
+        ChangeWidget((ActiveWidget ?? new()) with { Anchor = anchor, ByTaskbar = false, InTray = false, Rotated = rotated, Width = width ?? ActiveWidget?.Width, Height = height ?? ActiveWidget?.Height });
+
+    private void ChangeWidget(WidgetDesign design)
+    {
+        WidgetDesign? value = design == new WidgetDesign() ? null : design;
+        if (ActiveWidget == value)
+            return;
+
+        if (WidgetAction == DefaultSlideConfiguration.Brightness)
+            brightnessWidget = value;
+        else
+            volumeWidget = value;
+        NotifyWidget();
+        Refresh();
+    }
+
+    private void NotifyWidget()
+    {
+        OnPropertyChanged(nameof(ActiveWidget));
+        OnPropertyChanged(nameof(ActiveWidgetLayout));
+        OnPropertyChanged(nameof(ActiveWidgetPalette));
+        OnPropertyChanged(nameof(ActiveEffect));
+        OnPropertyChanged(nameof(HasEffect));
+        OnPropertyChanged(nameof(EffectStrength));
+        OnPropertyChanged(nameof(WidgetAccent));
+        OnPropertyChanged(nameof(WidgetAccentError));
+        OnPropertyChanged(nameof(WidgetByTaskbar));
+        OnPropertyChanged(nameof(WidgetInTray));
+        OnPropertyChanged(nameof(WidgetPlacementStatus));
+    }
+
+    partial void OnWidgetActionChanged(string value) => NotifyWidget();
+
     public bool CanEdit => !saving;
     public string Status => conflicted ? "Another editor applied changes. Reset Draft to reload them."
         : saving ? "Saving and synchronizing…" : IsDirty ? "Unapplied settings" : "Draft matches applied settings";
+
+    public const double SliderMinimum = 1;
+    public const double SliderMaximum = 1500;
+
+    public double BrightnessSlider
+    {
+        get => SensitivityForSlider(Brightness);
+        set => Brightness = value.ToString("0", CultureInfo.CurrentCulture);
+    }
+
+    public double VolumeSlider
+    {
+        get => SensitivityForSlider(Volume);
+        set => Volume = value.ToString("0", CultureInfo.CurrentCulture);
+    }
+
+    private static double SensitivityForSlider(string input) =>
+        ParseDouble(input, out var value) && value is > 0
+            ? Math.Clamp(value.Value, SliderMinimum, SliderMaximum)
+            : SensitivityConfiguration.BuiltInDefault;
 
     public string BrightnessSource => DescribeSensitivity(Brightness);
     public string VolumeSource => DescribeSensitivity(Volume);
@@ -167,6 +303,9 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         FeedbackEnabled = settings.Feedback.Enabled;
         FeedbackPosition = settings.Feedback.Position;
         FeedbackTheme = settings.Feedback.Theme;
+        volumeWidget = settings.Feedback.VolumeWidget;
+        brightnessWidget = settings.Feedback.BrightnessWidget;
+        NotifyWidget();
         Duration = settings.Feedback.DurationMilliseconds.ToString(CultureInfo.CurrentCulture);
         FeedbackWidth = settings.Feedback.Width?.ToString(CultureInfo.CurrentCulture) ?? "";
         FeedbackHeight = settings.Feedback.Height?.ToString(CultureInfo.CurrentCulture) ?? "";
@@ -204,7 +343,8 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
             Feedback = new()
             {
                 Enabled = FeedbackEnabled, Position = FeedbackPosition, Theme = FeedbackTheme,
-                DurationMilliseconds = duration, Width = width, Height = height
+                DurationMilliseconds = duration, Width = width, Height = height,
+                VolumeWidget = volumeWidget, BrightnessWidget = brightnessWidget
             }
         };
         proposed = baseline with { Global = global };
@@ -221,6 +361,8 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(CanEdit));
+        OnPropertyChanged(nameof(BrightnessSlider));
+        OnPropertyChanged(nameof(VolumeSlider));
         OnPropertyChanged(nameof(BrightnessSource));
         OnPropertyChanged(nameof(VolumeSource));
         ApplySettingsCommand.NotifyCanExecuteChanged();
@@ -232,7 +374,12 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnVolumeChanged(string value) => Refresh();
     partial void OnFeedbackEnabledChanged(bool value) => Refresh();
     partial void OnFeedbackPositionChanged(FeedbackPosition value) => Refresh();
-    partial void OnFeedbackThemeChanged(FeedbackTheme value) => Refresh();
+    partial void OnFeedbackThemeChanged(FeedbackTheme value)
+    {
+        if (!loading)
+            NotifyWidget();
+        Refresh();
+    }
     partial void OnDurationChanged(string value) => Refresh();
     partial void OnFeedbackWidthChanged(string value) => Refresh();
     partial void OnFeedbackHeightChanged(string value) => Refresh();

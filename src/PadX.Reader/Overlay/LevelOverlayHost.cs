@@ -22,7 +22,7 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
 
         lock (gate)
         {
-            if (disposed || !level.Settings.Enabled ||
+            if (disposed || !level.Settings.Enabled || level.Settings.DesignFor(level.ActionType)?.InTray == true ||
                 !buffer.Publish(level, TimeSpan.FromMilliseconds(level.Settings.DurationMilliseconds)))
                 return;
 
@@ -84,7 +84,7 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
                     return;
                 }
                 window ??= new LevelOverlayWindow();
-                window.ShowLevel(level);
+                window.ShowLevel(level, remaining);
                 timer.Interval = remaining;
                 timer.Start();
             }

@@ -16,6 +16,7 @@ public partial class App : Application
     private PadXEngine? engine;
     private Task configurationLoad = Task.CompletedTask;
     private bool stopping;
+    private TrayLevelControls? trayControls;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -36,6 +37,7 @@ public partial class App : Application
             if (preferences.StartMinimized)
                 MainWindow.WindowState = WindowState.Minimized;
             MainWindow.Show();
+            trayControls = new TrayLevelControls(MainWindow, services.GetRequiredService<IPadXConfigurationManager>());
             var reader = services.GetRequiredService<IReaderProcessManager>();
             if (!preferences.DisableReaderAutoStart)
                 await reader.StartAsync(lifetime.Token);
@@ -60,6 +62,8 @@ public partial class App : Application
             return;
         stopping = true;
         lifetime.Cancel();
+        trayControls?.Dispose();
+        trayControls = null;
         try
         {
             await configurationLoad;
@@ -105,6 +109,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        trayControls?.Dispose();
         lifetime.Cancel();
         if (services is not null)
         {

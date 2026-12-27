@@ -72,6 +72,74 @@ public sealed class SettingsEditorTests
         Assert.False(resolved.LockCursor); // Global switch gates every cursor-lock override.
     }
 
+    [Theory]
+    [InlineData(FeedbackTheme.Capsule)]
+    [InlineData(FeedbackTheme.Spectrum)]
+    public async Task SliderAndDirectNumberUseTheSameDraftAndNewWidgetStylesRoundTrip(FeedbackTheme theme)
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        Assert.Equal(SensitivityConfiguration.BuiltInDefault, editor.BrightnessSlider);
+        Assert.Empty(editor.Brightness);
+
+        editor.BrightnessSlider = 850;
+        Assert.Equal("850", editor.Brightness);
+        editor.Brightness = "";
+        Assert.Equal(SensitivityConfiguration.BuiltInDefault, editor.BrightnessSlider);
+        Assert.Empty(editor.Brightness);
+
+        editor.Volume = "2400";
+        Assert.Equal(SettingsViewModel.SliderMaximum, editor.VolumeSlider);
+        Assert.Equal("2400", editor.Volume);
+        editor.FeedbackTheme = theme;
+        await editor.ApplySettingsCommand.ExecuteAsync(null);
+
+        var saved = (await fixture.Service.LoadAsync()).Configuration!;
+        Assert.Equal(theme, saved.Global.Feedback.Theme);
+        Assert.Null(saved.Global.Sensitivity.Brightness);
+        Assert.Equal(2400, saved.Global.Sensitivity.Volume);
+    }
+
+    [Fact]
+    public async Task WidgetLayoutPaletteAndPlacementAreSavedIndependentlyForEachAction()
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        editor.ActiveWidgetLayout = WidgetLayout.Tile;
+        editor.ActiveWidgetPalette = WidgetPalette.Lagoon;
+        editor.WidgetAccent = "#88E5CE";
+        editor.ActiveEffect = WidgetEffect.Glass;
+        editor.EffectStrength = 78;
+        editor.PlaceWidget(new WidgetAnchor(.25, .72), rotated: true, width: 210, height: 122);
+
+        editor.WidgetAction = DefaultSlideConfiguration.Brightness;
+        Assert.Equal(WidgetLayout.Card, editor.ActiveWidgetLayout);
+        Assert.Equal(WidgetEffect.None, editor.ActiveEffect);
+        editor.ActiveEffect = WidgetEffect.Radium;
+        editor.EffectStrength = 101;
+        Assert.False(editor.ApplySettingsCommand.CanExecute(null));
+        editor.EffectStrength = 32;
+        editor.ActiveWidgetLayout = WidgetLayout.Dial;
+        editor.ActiveWidgetPalette = WidgetPalette.Ember;
+        editor.WidgetInTray = true;
+        editor.WidgetAccent = "#bad";
+        Assert.False(editor.ApplySettingsCommand.CanExecute(null));
+        editor.WidgetAccent = "";
+
+        await editor.ApplySettingsCommand.ExecuteAsync(null);
+        var saved = (await RuntimeConfiguration.LoadAsync(fixture.Service)).Configuration.Global.Feedback;
+        Assert.Equal(new WidgetDesign
+        {
+            Effect = WidgetEffect.Glass, EffectStrength = 78,
+            Layout = WidgetLayout.Tile, Palette = WidgetPalette.Lagoon, Accent = "#88E5CE", Anchor = new(.25, .72), Rotated = true, Width = 210, Height = 122
+        }, saved.DesignFor(DefaultSlideConfiguration.Volume));
+        Assert.Equal(new WidgetDesign
+        {
+            Effect = WidgetEffect.Radium, EffectStrength = 32,
+            Layout = WidgetLayout.Dial, Palette = WidgetPalette.Ember, InTray = true
+        }, saved.DesignFor(DefaultSlideConfiguration.Brightness));
+    }
+
     [Fact]
     public async Task ValidationResetAndFactoryRestoreDoNotWriteTheStore()
     {

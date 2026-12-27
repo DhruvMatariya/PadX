@@ -7,6 +7,7 @@ public partial class ConfigurationDialog : Window
     private ConfigurationDialog(string title, string message, bool isConfirmation)
     {
         InitializeComponent();
+        SourceInitialized += DesktopCaption.UseDarkCaption;
         Title = Heading.Text = title;
         Message.Text = message;
         if (!isConfirmation)

@@ -241,7 +241,8 @@ internal sealed partial class GestureBindingDraft : ObservableObject
             feedback = new()
             {
                 Enabled = FeedbackEnabled, DurationMilliseconds = duration, Width = width, Height = height,
-                Position = FeedbackPosition, Theme = FeedbackTheme
+                Position = FeedbackPosition, Theme = FeedbackTheme,
+                VolumeWidget = original?.Feedback?.VolumeWidget, BrightnessWidget = original?.Feedback?.BrightnessWidget
             };
         }
 

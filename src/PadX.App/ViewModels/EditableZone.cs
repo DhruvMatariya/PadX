@@ -14,9 +14,12 @@ internal sealed class EditableZone : ObservableObject
     private string x = "", y = "", width = "", height = "";
     private string? geometryError;
 
-    public EditableZone(ZoneConfiguration source)
+    private readonly Func<IEnumerable<Zone>> neighbors;
+
+    public EditableZone(ZoneConfiguration source, Func<IEnumerable<Zone>>? neighbors = null)
     {
         this.source = source;
+        this.neighbors = neighbors ?? (() => []);
         name = source.DisplayName;
         enabled = source.Enabled;
         geometry = source.Geometry;
@@ -55,6 +58,8 @@ internal sealed class EditableZone : ObservableObject
 
     public ZoneConfiguration Snapshot() => source with { DisplayName = Name, Enabled = Enabled, Geometry = Geometry };
 
+    public Zone Constrain(Zone target) => ZoneEditorGeometry.Constrain(geometry, target, neighbors());
+
     public void UpdateGeometry(Zone value)
     {
         SetProperty(ref geometry, value, nameof(Geometry));
@@ -77,7 +82,11 @@ internal sealed class EditableZone : ObservableObject
             var candidate = Geometry with { X = left, Y = top, Width = w, Height = h };
             if (ZoneEditorGeometry.IsValid(candidate, Geometry))
             {
-                SetProperty(ref geometry, candidate, nameof(Geometry));
+                var limited = Constrain(candidate);
+                if (limited != candidate)
+                    UpdateGeometry(limited);
+                else
+                    SetProperty(ref geometry, candidate, nameof(Geometry));
                 SetProperty(ref geometryError, null, nameof(GeometryError));
             }
             else

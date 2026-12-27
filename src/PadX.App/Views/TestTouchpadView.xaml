@@ -4,62 +4,176 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="Visible" />
     </UserControl.Resources>
-    <StackPanel>
-        <TextBlock Text="Test Touchpad" Style="{StaticResource PageTitle}" />
-        <WrapPanel Margin="0,8,0,14">
-            <TextBlock Text="{Binding Connection}" Foreground="{StaticResource AccentBrush}" Margin="0,0,18,0"/>
-            <TextBlock Text="{Binding Reader.Status.Label}" Margin="0,0,18,0"/>
-            <TextBlock Text="{Binding Profile}" />
-        </WrapPanel>
-        <Border Style="{StaticResource Card}">
-            <StackPanel>
-                <CheckBox Style="{StaticResource DarkCheckBox}" Content="Configuration Test" IsChecked="{Binding ConfigurationTest}" />
-                <TextBlock Text="{Binding Mode}" Style="{StaticResource BodySecondary}" Margin="0,6,0,10" AutomationProperties.LiveSetting="Polite" />
-                <StackPanel Visibility="{Binding ConfigurationTest, Converter={StaticResource Visible}}">
-                    <TextBlock Text="Preview a saved gesture" Style="{StaticResource SectionTitle}" />
-                    <WrapPanel Margin="0,8">
-                        <ComboBox Style="{StaticResource DarkDropDown}" Width="180" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" DisplayMemberPath="DisplayName" AutomationProperties.Name="Preview profile" Margin="0,0,8,6"/>
-                        <ComboBox Style="{StaticResource DarkDropDown}" Width="155" ItemsSource="{Binding SelectedProfile.Zones}" SelectedItem="{Binding SelectedZone}" DisplayMemberPath="DisplayName" AutomationProperties.Name="Preview zone" Margin="0,0,8,6"/>
-                        <ComboBox Style="{StaticResource DarkDropDown}" Width="115" ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction}" AutomationProperties.Name="Preview direction" />
+    <Grid ClipToBounds="True">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,12">
+            <TextBlock Text="Test Touchpad" Style="{StaticResource PageTitle}" />
+            <WrapPanel Margin="0,6,0,0">
+                <TextBlock Text="{Binding Connection}" Foreground="{StaticResource AccentBrush}" Margin="0,0,14,0" />
+                <TextBlock Text="{Binding Reader.Status.Label, StringFormat='Reader · {0}'}" Margin="0,0,14,0" />
+                <TextBlock Text="{Binding Profile}" Style="{StaticResource BodySecondary}" />
+            </WrapPanel>
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="0,0,0,12">
+            <StackPanel x:Name="TestSetup">
+                <WrapPanel>
+                    <Button x:Name="StartTestButton" Content="Start test" Click="StartTest"
+                            Style="{StaticResource PrimaryButton}" Margin="0,0,12,0"
+                            ToolTip="Start Reader if needed and hide the pointer. Press Esc to exit the test." />
+                    <CheckBox x:Name="PreviewMode" Style="{StaticResource DarkCheckBox}" Content="Preview saved gestures"
+                              VerticalAlignment="Center" ToolTip="Request a preview that suspends hardware actions during the test." />
+                </WrapPanel>
+                <StackPanel Visibility="{Binding IsChecked, ElementName=PreviewMode, Converter={StaticResource Visible}}">
+                    <WrapPanel Margin="0,4,0,8">
+                        <StackPanel Width="180" Margin="0,0,8,6">
+                            <TextBlock Text="Profile" Style="{StaticResource BodySecondary}" Margin="0,0,0,4" />
+                            <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Profiles}"
+                                      SelectedItem="{Binding SelectedProfile}" DisplayMemberPath="DisplayName"
+                                      AutomationProperties.Name="Preview profile" />
+                        </StackPanel>
+                        <StackPanel Width="155" Margin="0,0,8,6">
+                            <TextBlock Text="Zone" Style="{StaticResource BodySecondary}" Margin="0,0,0,4" />
+                            <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding SelectedProfile.Zones}"
+                                      SelectedItem="{Binding SelectedZone}" DisplayMemberPath="DisplayName"
+                                      AutomationProperties.Name="Preview zone" />
+                        </StackPanel>
+                        <StackPanel Width="115" Margin="0,0,0,6">
+                            <TextBlock Text="Direction" Style="{StaticResource BodySecondary}" Margin="0,0,0,4" />
+                            <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Directions}"
+                                      SelectedItem="{Binding Direction}" AutomationProperties.Name="Preview direction" />
+                        </StackPanel>
                     </WrapPanel>
                     <TextBlock Text="{Binding Prediction}" TextWrapping="Wrap" Foreground="{StaticResource AccentBrush}" />
                 </StackPanel>
-                <Viewbox MaxWidth="660" Margin="0,14">
-                    <Border CornerRadius="22" BorderThickness="2" BorderBrush="{StaticResource ZoneOutlineBrush}" Background="{StaticResource TouchpadSurfaceBrush}">
-                        <ItemsControl Width="600" Height="360" ItemsSource="{Binding Dots}" IsHitTestVisible="False">
-                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemContainerStyle>
-                                <Style TargetType="ContentPresenter">
-                                    <Setter Property="Canvas.Left" Value="{Binding Left}" />
-                                    <Setter Property="Canvas.Top" Value="{Binding Top}" />
-                                </Style>
-                            </ItemsControl.ItemContainerStyle>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid Width="32" Height="32" Opacity="{Binding Opacity}">
-                                        <Ellipse Width="10" Height="10" Fill="{StaticResource AccentBrush}"/>
-                                        <Border Background="{StaticResource AccentBrush}" CornerRadius="16" Visibility="{Binding IsHead, Converter={StaticResource Visible}}">
-                                            <TextBlock Text="{Binding Id}" Foreground="#101928" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" />
-                                        </Border>
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </Border>
-                </Viewbox>
-                <TextBlock Text="{Binding Execution}" Style="{StaticResource BodySecondary}" />
-                <TextBlock Text="{Binding Count}" Style="{StaticResource SectionTitle}" />
-                <ItemsControl ItemsSource="{Binding Positions}" Margin="0,5"/>
-                <TextBlock Text="{Binding Landing}" Style="{StaticResource BodySecondary}" />
-                <TextBlock Text="{Binding Recognition}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Assignment}" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" />
             </StackPanel>
-        </Border>
-        <TextBlock Text="Recent activity" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
-        <ItemsControl ItemsSource="{Binding Events}">
-            <ItemsControl.ItemTemplate><DataTemplate>
-                <TextBlock Text="{Binding}" Style="{StaticResource BodySecondary}" Margin="0,3" />
-            </DataTemplate></ItemsControl.ItemTemplate>
-        </ItemsControl>
-    </StackPanel>
+            <StackPanel x:Name="TestStatus" Visibility="Collapsed">
+                <TextBlock Text="{Binding Mode}" Style="{StaticResource StatusText}" />
+                <TextBlock Text="{Binding Reader.Status.Detail}" Style="{StaticResource BodySecondary}" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="2*" />
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Card}" Padding="14,12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Touch input" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Grid.Row="1" Text="Select Start test to see your live touch input here."
+                               Style="{StaticResource BodySecondary}" VerticalAlignment="Center"
+                               TextAlignment="Center" Visibility="{Binding Visibility, ElementName=TestSetup}" />
+                    <Grid x:Name="TestOutput" Grid.Row="1" Margin="0,8,0,6"
+                          Visibility="Collapsed" Focusable="True" FocusVisualStyle="{x:Null}">
+                        <Viewbox StretchDirection="DownOnly">
+                            <Border CornerRadius="22" BorderThickness="2" BorderBrush="{StaticResource ZoneOutlineBrush}" Background="{StaticResource TouchpadSurfaceBrush}">
+                                <Grid Width="600" Height="360">
+                                    <Border Margin="13" BorderBrush="{StaticResource GlassEdgeBrush}" BorderThickness="1"
+                                            CornerRadius="13" Opacity=".7" IsHitTestVisible="False" />
+                                    <Path Data="M 0,8 H 16 M 8,0 V 16" Stroke="{StaticResource AccentBrush}" Opacity=".35"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                    <ItemsControl Width="600" Height="360" ItemsSource="{Binding Dots}" IsHitTestVisible="False">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemContainerStyle>
+                                            <Style TargetType="ContentPresenter">
+                                                <Setter Property="Canvas.Left" Value="{Binding Left}" />
+                                                <Setter Property="Canvas.Top" Value="{Binding Top}" />
+                                            </Style>
+                                        </ItemsControl.ItemContainerStyle>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Width="32" Height="32" Opacity="{Binding Opacity}">
+                                                    <Ellipse Width="10" Height="10" Fill="{StaticResource AccentBrush}"/>
+                                                    <Border Background="{StaticResource AccentBrush}" CornerRadius="16" Visibility="{Binding IsHead, Converter={StaticResource Visible}}">
+                                                        <TextBlock Text="{Binding Id}" Foreground="{StaticResource WindowBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" />
+                                                    </Border>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Grid>
+                            </Border>
+                        </Viewbox>
+                    </Grid>
+                    <StackPanel Grid.Row="2" Visibility="{Binding Visibility, ElementName=TestOutput}">
+                        <TextBlock Text="{Binding Recognition}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Recognition}" />
+                        <TextBlock Text="{Binding Landing}" Foreground="{StaticResource MutedTextBrush}"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Landing}" />
+                        <TextBlock Text="{Binding Assignment}" Foreground="{StaticResource AccentBrush}"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Assignment}" />
+                        <TextBlock Text="{Binding Execution}" Foreground="{StaticResource MutedTextBrush}"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Execution}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border Style="{StaticResource Card}" Padding="12,10">
+                    <StackPanel>
+                        <TextBlock Text="Coordinates" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Text="Start the test to see finger positions." Style="{StaticResource BodySecondary}"
+                                   Margin="0,4,0,0" Visibility="{Binding Visibility, ElementName=TestSetup}" />
+                        <StackPanel Visibility="{Binding Visibility, ElementName=TestOutput}" Margin="0,4,0,0">
+                            <TextBlock Text="{Binding Count}" Style="{StaticResource StatusText}" />
+                            <ItemsControl ItemsSource="{Binding Positions}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" Style="{StaticResource BodySecondary}"
+                                                   FontFamily="{StaticResource ReadoutFont}" FontSize="12" TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Expander Grid.Row="1" Style="{StaticResource DarkExpander}" Header="Recent activity" Margin="0,8,0,0">
+                    <Border Style="{StaticResource Card}" Padding="8,6">
+                        <Grid>
+                            <TextBlock Text="No activity yet." Margin="4">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Events.Count}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ListBox ItemsSource="{Binding Events}" Background="Transparent" BorderThickness="0"
+                                     AutomationProperties.Name="Recent touch activity"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource SidebarItem}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding}" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" Style="{StaticResource BodySecondary}" FontSize="12" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+                </Expander>
+            </Grid>
+        </Grid>
+    </Grid>
 </UserControl>

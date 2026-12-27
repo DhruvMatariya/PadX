@@ -53,7 +53,7 @@ For a directional Volume or Brightness slide, choose **Increase** or **Decrease*
 
 For level controls, leave sensitivity blank to inherit from the zone, profile, global settings, or built-in default, in that order. Sensitivity uses percentage points per usable zone length. Each binding can also set level limits, override feedback, and configure cursor locking subject to the global cursor-lock setting.
 
-**Apply and Save** waits for the desktop-owned Reader to acknowledge the saved revision. If Reader is stopped, the next start loads it. If the file was saved and live sync failed, use **Retry Sync**. The Dashboard provides **Reader diagnostics → Restart Reader** for recovery.
+**Apply and Save** waits for the desktop-owned Reader to acknowledge the saved revision. If Reader is stopped, the next start loads it. If live sync fails after saving, PadX retries automatically while Reader is running. The Dashboard provides **Reader diagnostics → Restart Reader** for recovery.
 
 **Reset Selected Gesture** restores only the selected assignment. A direction can inherit its original factory shared action if that shared action is still in use. If the shared action has been customized, Reset restores the factory action for the selected direction without changing the shared assignment. Other unapplied edits remain in the draft. **Reset Draft** still discards unapplied edits across the editor.
 

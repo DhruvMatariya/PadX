@@ -36,6 +36,31 @@
       }
     },
     "optionalSensitivity": { "anyOf": [{ "$ref": "#/$defs/sensitivity" }, { "type": "null" }] },
+    "widgetDesign": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layout": { "enum": ["card", "capsule", "tile", "ribbon", "dial", "meter", "glass", "brick", "pocket", "halo", "frost", "twin", null] },
+        "effect": { "enum": ["none", "glass", "translucent", "radium", "glow", null] },
+        "effectStrength": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "palette": { "enum": ["midnight", "porcelain", "system", "aurora", "lagoon", "ember", "rose", "jade", "amber", "glacier", "graphite", "lilac", null] },
+        "accent": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$" },
+        "anchor": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["x", "y"],
+          "properties": {
+            "x": { "type": "number", "minimum": 0, "maximum": 1 },
+            "y": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "byTaskbar": { "type": "boolean", "default": false },
+        "rotated": { "type": "boolean", "default": false },
+        "inTray": { "type": "boolean", "default": false },
+        "width": { "type": ["integer", "null"], "minimum": 120, "maximum": 1024 },
+        "height": { "type": ["integer", "null"], "minimum": 48, "maximum": 512 }
+      }
+    },
     "feedback": {
       "type": "object",
       "additionalProperties": false,
@@ -43,7 +68,9 @@
         "enabled": { "type": "boolean", "default": true },
         "durationMilliseconds": { "type": "integer", "minimum": 100, "maximum": 10000, "default": 1200 },
         "position": { "enum": ["bottomCenter", "topCenter", "bottomLeft", "bottomRight"], "default": "bottomCenter" },
-        "theme": { "enum": ["dark", "light", "system"], "default": "dark" },
+        "volumeWidget": { "anyOf": [{ "$ref": "#/$defs/widgetDesign" }, { "type": "null" }] },
+        "brightnessWidget": { "anyOf": [{ "$ref": "#/$defs/widgetDesign" }, { "type": "null" }] },
+        "theme": { "enum": ["dark", "light", "system", "capsule", "spectrum"], "default": "dark" },
         "width": { "type": ["integer", "null"], "minimum": 120, "maximum": 1024 },
         "height": { "type": ["integer", "null"], "minimum": 48, "maximum": 512 }
       }

@@ -1,0 +1,149 @@
+<UserControl x:Class="PadX.Presentation.LevelWidget"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Corbel, Segoe UI" UseLayoutRounding="True">
+    <UserControl.Resources>
+        <Style x:Key="WidgetNumber" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Typography.NumeralStyle" Value="Lining" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        </Style>
+        <Style x:Key="WavePath" TargetType="Path">
+            <Setter Property="StrokeThickness" Value="2.8" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <ControlTemplate x:Key="LevelTrack" TargetType="ProgressBar">
+            <Grid x:Name="PART_Track">
+                <Border Background="{TemplateBinding Background}" CornerRadius="3" />
+                <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}"
+                        HorizontalAlignment="Left" CornerRadius="3" />
+            </Grid>
+        </ControlTemplate>
+    </UserControl.Resources>
+    <Grid>
+        <Border x:Name="Surface" CornerRadius="{Binding CornerRadius, ElementName=Card}" />
+        <Border x:Name="Finish" CornerRadius="{Binding CornerRadius, ElementName=Card}" IsHitTestVisible="False" />
+        <Border x:Name="Card" BorderThickness="1" Padding="14,10">
+        <Grid>
+            <Grid x:Name="Pill" Visibility="Collapsed" SizeChanged="PillSizeChanged">
+                <Border x:Name="Liquid" RenderTransformOrigin="0,1">
+                    <Border.RenderTransform><ScaleTransform x:Name="LiquidScale" /></Border.RenderTransform>
+                </Border>
+                <Grid x:Name="PillHost" />
+                <TextBlock x:Name="PillPercent" Style="{StaticResource WidgetNumber}" FontSize="15" />
+            </Grid>
+            <Grid x:Name="HorizontalWidget">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="IconTile" Width="32" Height="32" Margin="0,0,9,0" CornerRadius="7"
+                        VerticalAlignment="Center">
+                    <Grid x:Name="InlineHost" Width="23" Height="23" />
+                </Border>
+                <Grid Grid.Column="1" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="Label" FontSize="15" FontWeight="SemiBold" Margin="0,0,4,5"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="Percent" Grid.Column="1" FontSize="16" Style="{StaticResource WidgetNumber}"
+                               VerticalAlignment="Center" HorizontalAlignment="Right" />
+                    <ProgressBar x:Name="Level" Grid.Row="1" Grid.ColumnSpan="2" Height="6" Maximum="100"
+                                 Template="{StaticResource LevelTrack}" />
+                    <UniformGrid x:Name="Meter" Grid.Row="1" Grid.ColumnSpan="2" Rows="1" Height="9" />
+                </Grid>
+            </Grid>
+            <Grid x:Name="SquareWidget" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid x:Name="TileHost" Margin="4,3,4,6">
+                    <Viewbox x:Name="Glyph" UseLayoutRounding="False">
+                        <Canvas Width="64" Height="64">
+                            <Canvas x:Name="Speaker">
+                                <Path x:Name="Body" Data="M6,26 Q6,24 8,24 H15 L26,15 Q28,13 28,16 V48 Q28,51 26,49 L15,40 H8 Q6,40 6,38 Z" />
+                                <Path x:Name="WaveOne" Style="{StaticResource WavePath}" Data="M34,25 Q41,32 34,39" />
+                                <Path x:Name="WaveTwo" Style="{StaticResource WavePath}" Data="M41,19 Q54,32 41,45" />
+                                <Path x:Name="WaveThree" Style="{StaticResource WavePath}" Data="M48,13 Q67,32 48,51" />
+                                <Path x:Name="MuteMark" Style="{StaticResource WavePath}" Data="M37,25 L51,39 M37,39 L51,25" />
+                            </Canvas>
+                            <Canvas x:Name="Sun">
+                                <Ellipse x:Name="Glow" Canvas.Left="21" Canvas.Top="21" Width="22" Height="22" />
+                                <Ellipse x:Name="Core" Canvas.Left="21" Canvas.Top="21" Width="22" Height="22" StrokeThickness="3.4" />
+                                <Path x:Name="Rays" Style="{StaticResource WavePath}" StrokeThickness="3.4"
+                                      Data="M32,15 V4 M32,49 V60 M15,32 H4 M49,32 H60 M20,20 L12,12 M44,44 L52,52 M20,44 L12,52 M44,20 L52,12" />
+                            </Canvas>
+                        </Canvas>
+                    </Viewbox>
+                </Grid>
+                <Border x:Name="VerticalTrack" Margin="0,6,2,6" Width="7" Padding="1" HorizontalAlignment="Right">
+                    <UniformGrid x:Name="VerticalDots" Columns="1" UseLayoutRounding="False" />
+                </Border>
+                <Border x:Name="TileTrack" Grid.Row="2" Padding="1" Margin="4,0,4,8" Height="7">
+                    <UniformGrid x:Name="TileDots" Rows="1" UseLayoutRounding="False" />
+                </Border>
+            </Grid>
+            <Grid x:Name="VerticalWidget" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid x:Name="VerticalHost" Width="25" Height="25" Margin="0,0,0,5" />
+                <ProgressBar x:Name="VerticalLevel" Grid.Row="1" Width="12" Orientation="Vertical" Maximum="100"
+                             HorizontalAlignment="Center">
+                    <ProgressBar.Template>
+                        <ControlTemplate TargetType="ProgressBar">
+                            <Grid x:Name="PART_Track">
+                                <Border Background="{TemplateBinding Background}" CornerRadius="6" />
+                                <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="6"
+                                        VerticalAlignment="Bottom" />
+                            </Grid>
+                        </ControlTemplate>
+                    </ProgressBar.Template>
+                </ProgressBar>
+                <UniformGrid x:Name="VerticalMeter" Grid.Row="1" HorizontalAlignment="Center">
+                    <UniformGrid.LayoutTransform><RotateTransform Angle="-90" /></UniformGrid.LayoutTransform>
+                </UniformGrid>
+                <TextBlock x:Name="VerticalPercent" Grid.Row="2" Style="{StaticResource WidgetNumber}"
+                           FontSize="14" HorizontalAlignment="Center" Margin="0,5,0,0" />
+            </Grid>
+            <Grid x:Name="DialWidget" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Viewbox x:Name="Ring" MaxWidth="54" MaxHeight="54" Margin="0,0,10,0">
+                    <Grid Width="46" Height="46">
+                        <Ellipse x:Name="DialRail" StrokeThickness="4" />
+                        <Ellipse x:Name="DialArc" StrokeThickness="4" StrokeDashCap="Round"
+                                 RenderTransformOrigin=".5,.5">
+                            <Ellipse.RenderTransform>
+                                <RotateTransform Angle="-90" />
+                            </Ellipse.RenderTransform>
+                        </Ellipse>
+                        <Grid x:Name="DialHost" Width="25" Height="25" />
+                    </Grid>
+                </Viewbox>
+                <StackPanel x:Name="DialReading" Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="DialLabel" FontSize="13" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="DialPercent" FontSize="21" Style="{StaticResource WidgetNumber}" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+        </Border>
+    </Grid>
+</UserControl>

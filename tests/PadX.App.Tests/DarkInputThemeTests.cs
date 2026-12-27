@@ -99,7 +99,8 @@ public sealed class DarkInputThemeTests
         var zones = Commands(Load("ZoneEditorView"));
         Assert.DoesNotContain("{Binding Reader.RestartCommand}", gestures);
         Assert.Contains("{Binding RestartCommand}", dashboard);
-        Assert.Contains("{Binding Reader.RetrySyncCommand}", gestures);
+        Assert.DoesNotContain(gestures.Concat(zones).Concat(dashboard),
+            command => command?.Contains("RetrySyncCommand") == true);
         Assert.DoesNotContain("{Binding ResetDraftCommand}", zones);
         Assert.Contains("{Binding RestoreDefaultZonesCommand}", zones);
         Assert.DoesNotContain(Load("ZoneEditorView").Descendants(Wpf + "Button"),

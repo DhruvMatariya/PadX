@@ -50,7 +50,7 @@ public sealed class ZoneEditorTests
     }
 
     [Fact]
-    public async Task FullSurfaceAllowsCreationAndReportsTheOverlap()
+    public async Task FullSurfacePreservesTheDraft()
     {
         var config = PadXConfiguration.CreateDefault();
         await using var fixture = new Fixture(config with
@@ -60,10 +60,43 @@ public sealed class ZoneEditorTests
         var editor = fixture.Editor;
         editor.AddZoneCommand.Execute(null);
 
-        Assert.Equal(2, editor.Zones.Count);
-        Assert.True(editor.SelectedZoneOverlaps);
-        Assert.Contains("overlaps", editor.Message);
-        Assert.True(editor.ApplyChangesCommand.CanExecute(null));
+        Assert.Single(editor.Zones);
+        Assert.False(editor.SelectedZoneOverlaps);
+        Assert.Contains("full", editor.Message);
+        Assert.False(editor.ApplyChangesCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task PointerAndNumericEditsStopAtTheNeighbor()
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        var left = editor.Zones[0];
+        var right = editor.Zones[1];
+        Assert.True(editor.BeginPointerEdit(left, ZoneEdges.None));
+        editor.UpdatePointerEdit(1, 0);
+        editor.EndPointerEdit(true);
+        Assert.Equal(right.Geometry.X, left.Geometry.X + left.Geometry.Width, 10);
+        Assert.False(editor.SelectedZoneOverlaps);
+        left.X = "0";
+        left.Width = "1";
+        Assert.Equal(right.Geometry.X, left.Geometry.Width, 10);
+        Assert.False(editor.SelectedZoneOverlaps);
+    }
+
+    [Fact]
+    public void FastDragsAndCornerResizesRespectThinNeighbors()
+    {
+        var start = new Zone("move", .1, .1, .1, .1);
+        Zone[] edges = [new("wall", .3, 0, .02, 1), new("floor", 0, .5, 1, .02)];
+        foreach (var goal in new[] { ZoneEditorGeometry.Move(start, .7, .7),
+            ZoneEditorGeometry.Resize(start, ZoneEdges.Right | ZoneEdges.Bottom, .7, .7) })
+        {
+            var result = ZoneEditorGeometry.Constrain(start, goal, edges);
+            Assert.Equal(.3, result.X + result.Width, 10);
+            Assert.Equal(.5, result.Y + result.Height, 10);
+            Assert.DoesNotContain(edges, edge => ZoneEditorGeometry.Overlaps(result, edge));
+        }
     }
 
     [Theory]
@@ -171,6 +204,7 @@ public sealed class ZoneEditorTests
         var existing = new Zone("large", 0, 0, .94, 1);
         var created = ZoneEditorGeometry.FindPlacement("new", [existing]);
 
+        Assert.NotNull(created);
         Assert.False(ZoneEditorGeometry.Overlaps(existing, created));
         Assert.Equal(.94, created.X, 9);
         Assert.Equal(ZoneEditorGeometry.MinimumSize, created.Width, 9);
