@@ -7,7 +7,7 @@ public static class ReaderConfigurationReload
         string primaryPath, string expectedRevision,
         PadXEngine engine, CancellationToken cancellationToken = default)
     {
-        var loaded = await service.ImportAsync(primaryPath, cancellationToken).ConfigureAwait(false);
+        var loaded = await service.ReadSavedAsync(primaryPath, cancellationToken).ConfigureAwait(false);
         if (loaded is not { Status: ConfigurationStatus.Success, Configuration: { } snapshot })
             return ("INVALID", null);
         if (!string.Equals(expectedRevision, ConfigurationRevision.Compute(snapshot), StringComparison.Ordinal))

@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PadX configuration v2",
+  "description": "Complete PadX V2 configuration. Portable .padx files contain this UTF-8 document without local preset metadata. See doc/plan.md for sharing limits and cross-field validation.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "global", "defaultProfile", "applicationProfiles"],

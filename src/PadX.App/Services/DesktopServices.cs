@@ -42,6 +42,9 @@ internal static class DesktopServices
         services.AddSingleton<GesturesViewModel>();
         services.AddSingleton<IApplicationDiscovery, WindowsApplicationDiscovery>();
         services.AddSingleton<ApplicationProfilesViewModel>();
+        services.AddSingleton(provider => new PresetStore(Path.Combine(
+            Path.GetDirectoryName(provider.GetRequiredService<IConfigurationStorage>().PrimaryPath)!, "Presets"),
+            provider.GetRequiredService<IPadXConfigurationManager>()));
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<ShellNavigation>();
         services.AddSingleton(provider => new MainWindow { DataContext = provider.GetRequiredService<ShellNavigation>() });

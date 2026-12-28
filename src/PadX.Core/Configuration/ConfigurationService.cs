@@ -18,11 +18,14 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
         WithStoreLockAsync(LoadPrimaryAsync, cancellationToken);
 
     public Task<ConfigurationResult> SaveAsync(PadXConfiguration configuration,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => SaveAsync(configuration, null, cancellationToken);
+
+    internal Task<ConfigurationResult> SaveAsync(PadXConfiguration configuration, string? expectedRevision,
+        CancellationToken cancellationToken)
     {
         var snapshot = Prepare(configuration, storage.PrimaryPath, cancellationToken);
         return snapshot.Result.Status == ConfigurationStatus.Success
-            ? WithStoreLockAsync(token => SavePrimaryAsync(snapshot, token), cancellationToken)
+            ? WithStoreLockAsync(token => SavePrimaryAsync(snapshot, expectedRevision, token), cancellationToken)
             : Task.FromResult(snapshot.Result);
     }
 
@@ -32,7 +35,10 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
 
     /// <summary>Reads a portable document for review without writing to the active store.</summary>
     public async Task<ConfigurationResult> ImportAsync(string filePath, CancellationToken cancellationToken = default) =>
-        (await ReadDocumentAsync(filePath, cancellationToken).ConfigureAwait(false)).Result;
+        (await ReadDocumentAsync(filePath, cancellationToken, portable: true).ConfigureAwait(false)).Result;
+
+    internal async Task<ConfigurationResult> ReadSavedAsync(string path, CancellationToken cancellationToken) =>
+        (await ReadDocumentAsync(path, cancellationToken).ConfigureAwait(false)).Result;
 
     /// <summary>Writes a new portable document. An existing destination is preserved.</summary>
     public async Task<ConfigurationResult> ExportAsync(PadXConfiguration configuration, string filePath,
@@ -55,7 +61,7 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
             string.Equals(destination, storage.BackupPath, comparison))
             return Failure(ConfigurationStatus.Conflict, destination, "$", "Choose a separate export destination.");
 
-        var snapshot = Prepare(configuration, destination, cancellationToken);
+        var snapshot = Prepare(configuration, destination, cancellationToken, portable: true);
         if (snapshot.Result.Status != ConfigurationStatus.Success)
             return snapshot.Result;
         return await TryWriteAsync(destination, snapshot.Bytes!, overwrite: false, cancellationToken)
@@ -93,9 +99,17 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
         return new(ConfigurationStatus.Recovered, backup.Result.Configuration, diagnostics.AsReadOnly());
     }
 
-    private async Task<ConfigurationResult> SavePrimaryAsync(Document snapshot, CancellationToken cancellationToken)
+    private async Task<ConfigurationResult> SavePrimaryAsync(Document snapshot, string? expectedRevision, CancellationToken cancellationToken)
     {
         var primary = await ReadDocumentAsync(storage.PrimaryPath, cancellationToken).ConfigureAwait(false);
+        // Compare while holding the same interprocess lease as backup and replacement.
+        if (expectedRevision != null && primary.Result.Status is ConfigurationStatus.Success or ConfigurationStatus.NotFound)
+        {
+            var actual = primary.Result.Configuration is { } current ? ConfigurationRevision.Compute(current) : "";
+            if (actual != expectedRevision)
+                return Failure(ConfigurationStatus.Conflict, storage.PrimaryPath, "$",
+                    "The saved configuration changed outside PadX. Reopen PadX and review the latest settings.");
+        }
         if (primary.Result.Status == ConfigurationStatus.Success)
         {
             var failure = await TryWriteAsync(storage.BackupPath, primary.Bytes!, overwrite: true, cancellationToken)
@@ -175,14 +189,20 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
         return failure;
     }
 
-    private async Task<Document> ReadDocumentAsync(string path, CancellationToken cancellationToken)
+    private async Task<Document> ReadDocumentAsync(string path, CancellationToken cancellationToken, bool portable = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var bytes = await storage.ReadAsync(path, cancellationToken).ConfigureAwait(false);
+            var bytes = portable
+                ? await storage.ReadPortableAsync(path, PortableConfiguration.MaxBytes, cancellationToken).ConfigureAwait(false)
+                : await storage.ReadAsync(path, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return new(Parse(path, bytes), bytes);
+            return new(Parse(path, bytes, portable), bytes);
+        }
+        catch (InvalidDataException ex)
+        {
+            return new(Failure(ConfigurationStatus.InvalidConfiguration, path, "$", ex.Message));
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -222,7 +242,7 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
         }
     }
 
-    private Document Prepare(PadXConfiguration configuration, string path, CancellationToken cancellationToken)
+    private Document Prepare(PadXConfiguration configuration, string path, CancellationToken cancellationToken, bool portable = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var validation = Validate(configuration);
@@ -234,7 +254,7 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
             var bytes = JsonSerializer.SerializeToUtf8Bytes(configuration, WriteOptions);
             cancellationToken.ThrowIfCancellationRequested();
             // Validate the serialized snapshot as well, since callers may supply mutable collections.
-            return new(Parse(path, bytes), bytes);
+            return new(Parse(path, bytes, portable), bytes);
         }
         catch (InvalidOperationException ex)
         {
@@ -242,7 +262,7 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
         }
     }
 
-    private ConfigurationResult Parse(string path, ReadOnlyMemory<byte> bytes)
+    internal static ConfigurationResult Parse(string path, ReadOnlyMemory<byte> bytes, bool portable = false)
     {
         try
         {
@@ -266,10 +286,16 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
                 return Failure(ConfigurationStatus.UnsupportedSchemaVersion, path, "$.schemaVersion",
                     $"Schema version {number} is unsupported. Use PadX with support for that version or supply schema version {PadXConfiguration.CurrentSchemaVersion}.");
 
+            if (portable && PortableConfiguration.Check(root, bytes.Length) is { } issue)
+                return Failure(ConfigurationStatus.InvalidConfiguration, path, "$", issue);
             var configuration = root.Deserialize<PadXConfiguration>(ConfigurationJson.Options);
-            var errors = Validate(configuration);
+            var errors = ConfigurationValidator.Validate(configuration);
             return errors.Count == 0 ? new(ConfigurationStatus.Success, configuration, []) :
                 InvalidConfiguration(path, errors);
+        }
+        catch (InvalidOperationException) when (portable)
+        {
+            return Failure(ConfigurationStatus.InvalidJson, path, "$", "Invalid text or JSON value in the configuration.");
         }
         catch (JsonException ex)
         {

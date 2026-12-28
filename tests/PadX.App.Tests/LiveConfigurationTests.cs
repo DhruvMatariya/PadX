@@ -763,6 +763,122 @@ public sealed class LiveConfigurationTests
         public Task InvokeAsync(Action action, CancellationToken token) { action(); return Task.CompletedTask; }
     }
 
+    private sealed class SharingDialogs : ISharingDialogs
+    {
+        public string? File;
+        public bool Accept;
+        public string? PickFile(bool export) => File;
+        public (string, string)? EditPreset(PresetInfo? existing) => existing == null ? ("Studio", "Editing") : ("Work", "");
+        public bool Confirm(string title, string message, string action) => Accept;
+    }
+
+    [Fact]
+    public async Task SharingReviewIsInertUntilApprovedAndSynchronizesOnlyNewContacts()
+    {
+        await using var fixture = new Fixture();
+        var dialogs = new SharingDialogs { File = Path.Combine(fixture.DirectoryPath, "portable.padx") };
+        var vm = new SharingViewModel(fixture.Manager, fixture.Application,
+            new PresetStore(Path.Combine(fixture.DirectoryPath, "Presets"), fixture.Manager), dialogs);
+        var before = fixture.Manager.GetCurrent();
+        var zone = before.DefaultProfile.Zones[0] with { Bindings = [
+            new(GestureKind.Slide, new("volume")),
+            new(GestureKind.Tap, new("keyboardShortcut") { Shortcut = new("C", "Ctrl") }),
+            new(GestureKind.Slide, new("clipboardHistory")) { Direction = GestureDirection.Down }
+        ] };
+        var config = before with { DefaultProfile = before.DefaultProfile with { Zones = [zone] } };
+        await fixture.Storage.ExportAsync(config, dialogs.File);
+        await fixture.Process.StartAsync();
+        var child = fixture.Child!;
+        await vm.ImportCommand.ExecuteAsync(null);
+        Assert.Contains("Ctrl+C", vm.Preview!.Details);
+        Assert.Contains("disabled globally", vm.Preview.Warnings);
+        Assert.Contains("3 bindings", vm.Preview.Counts);
+        await vm.ApplyCommand.ExecuteAsync(null);
+        Assert.True(vm.Reviewing);
+        vm.CancelReviewCommand.Execute(null);
+        Assert.False(vm.Reviewing);
+        Assert.Same(before, fixture.Manager.GetCurrent());
+        Assert.Equal(0, child.Reloads);
+        await vm.ImportCommand.ExecuteAsync(null);
+        await File.WriteAllTextAsync(dialogs.File, "changed after review");
+        child.Frame(0, .60);
+        dialogs.Accept = true;
+        await vm.ApplyCommand.ExecuteAsync(null);
+        Assert.False(vm.Reviewing);
+        Assert.Equal(ConfigurationRevision.Compute(config), child.LoadedRevision);
+        Assert.Equal(1, child.Reloads);
+        child.Frame(20, .55);
+        child.Frame(40, .52);
+        child.Frame(60, .52, false);
+        Assert.Equal("brightness", await fixture.NextWrite());
+        child.Slide(120, -.05);
+        Assert.Equal("volume", await fixture.NextWrite());
+        var saved = fixture.Manager.GetCurrent();
+        await vm.ImportCommand.ExecuteAsync(null);
+        Assert.Null(vm.Preview);
+        Assert.NotEmpty(vm.Message!);
+        Assert.Same(saved, fixture.Manager.GetCurrent());
+    }
+
+    [Fact]
+    public async Task PresetReviewRejectsStaleSnapshotAndRestoresThroughExistingBackupPath()
+    {
+        await using var fixture = new Fixture();
+        var dialogs = new SharingDialogs { Accept = true };
+        var vm = new SharingViewModel(fixture.Manager, fixture.Application,
+            new PresetStore(Path.Combine(fixture.DirectoryPath, "Presets"), fixture.Manager), dialogs);
+        await AddProfile(fixture.Profiles, "Writer", "writer.exe");
+        await vm.SavePresetCommand.ExecuteAsync(null);
+        await vm.RenameCommand.ExecuteAsync(null);
+        Assert.Equal("Work", vm.Selected!.Name);
+        await vm.DefaultsCommand.ExecuteAsync(null);
+        Assert.Contains("0 app profiles", vm.Preview!.Counts);
+        await vm.ApplyCommand.ExecuteAsync(null);
+        Assert.Empty(fixture.Manager.GetCurrent().ApplicationProfiles);
+        await vm.ReviewPresetCommand.ExecuteAsync(null);
+        var current = fixture.Manager.GetCurrent();
+        var change = await fixture.Application.ApplyAsync(current with
+            { Global = current.Global with { StartMinimized = true } }, current, default);
+        Assert.Equal(ConfigurationStatus.Success, change.Desktop.Status);
+        await vm.ApplyCommand.ExecuteAsync(null);
+        Assert.Contains("changed", vm.Message!);
+        Assert.Empty(fixture.Manager.GetCurrent().ApplicationProfiles);
+        await vm.ReviewPresetCommand.ExecuteAsync(null);
+        await vm.ApplyCommand.ExecuteAsync(null);
+        Assert.Equal("Writer", Assert.Single(fixture.Manager.GetCurrent().ApplicationProfiles).DisplayName);
+        var storage = new FileConfigurationStorage(fixture.DirectoryPath);
+        var backup = await fixture.Manager.ImportAsync(storage.BackupPath);
+        Assert.True(backup.Configuration!.Global.StartMinimized);
+        dialogs.Accept = false;
+        await vm.DeleteCommand.ExecuteAsync(null);
+        Assert.Single(vm.Presets);
+        dialogs.Accept = true;
+        await vm.DeleteCommand.ExecuteAsync(null);
+        Assert.Empty(vm.Presets);
+        Assert.Single(fixture.Manager.GetCurrent().ApplicationProfiles);
+        await File.WriteAllTextAsync(storage.PrimaryPath, "{");
+        Assert.Equal(ConfigurationStatus.Recovered, (await fixture.Manager.ReloadAsync()).Status);
+        Assert.True(fixture.Manager.GetCurrent().Global.StartMinimized);
+    }
+
+    [Fact]
+    public async Task PortableDialogsProtectExistingFilesAndRejectRelativePaths()
+    {
+        await using var fixture = new Fixture();
+        var dialogs = new SharingDialogs { File = "../unsafe.padx" };
+        var vm = new SharingViewModel(fixture.Manager, fixture.Application,
+            new PresetStore(Path.Combine(fixture.DirectoryPath, "Presets"), fixture.Manager), dialogs);
+        await vm.ImportCommand.ExecuteAsync(null);
+        Assert.Contains("local", vm.Message!);
+        dialogs.File = Path.Combine(fixture.DirectoryPath, "settings.padx");
+        await vm.ExportCommand.ExecuteAsync(null);
+        Assert.Equal(ConfigurationStatus.Success, (await fixture.Manager.ImportAsync(dialogs.File)).Status);
+        await File.WriteAllTextAsync(dialogs.File, "existing");
+        await vm.ExportCommand.ExecuteAsync(null);
+        Assert.Equal("existing", await File.ReadAllTextAsync(dialogs.File));
+        Assert.Contains("protected", vm.Message!);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("padx-live-sync-");

@@ -17,6 +17,9 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private readonly IZoneEditorConfirmation confirmation;
     private PadXConfiguration baseline;
     private readonly ConfigurationApplication application;
+    private readonly PresetStore? presets;
+    internal SharingViewModel CreateSharing(ISharingDialogs dialogs) =>
+        new(manager, application, presets ?? throw new InvalidOperationException("Preset storage unavailable."), dialogs);
     private bool loading, saving, disposed;
     private PadXConfiguration proposed;
     private bool conflicted;
@@ -50,8 +53,9 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     public SettingsViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
         IZoneEditorConfirmation confirmation, ReaderControlsViewModel? reader = null,
-        ConfigurationApplication? application = null)
+        ConfigurationApplication? application = null, PresetStore? presets = null)
     {
+        this.presets = presets;
         this.manager = manager;
         this.dispatcher = dispatcher;
         this.confirmation = confirmation;

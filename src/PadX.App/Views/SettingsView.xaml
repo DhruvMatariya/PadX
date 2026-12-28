@@ -606,6 +606,17 @@
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource SettingsCard}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Manage presets…" Click="ManagePresets"
+                            Style="{StaticResource DarkButton}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <StackPanel>
+                        <TextBlock Text="Presets &amp; sharing" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Text="Save a preset, import a configuration or export a .padx file."
+                                   Style="{StaticResource BodySecondary}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
                 <StackPanel>
                     <TextBlock Text="General" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
                     <Border Style="{StaticResource SettingsRow}">

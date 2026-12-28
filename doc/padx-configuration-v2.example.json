@@ -5,7 +5,10 @@
     "pauseInFullscreen": true,
     "startInPracticeMode": false,
     "cursorLock": { "enabled": true },
-    "feedback": { "enabled": true, "durationMilliseconds": 1200, "position": "bottomCenter", "theme": "dark" }
+    "feedback": {
+      "enabled": true, "durationMilliseconds": 1200, "position": "bottomCenter", "theme": "dark",
+      "volumeWidget": { "layout": "capsule", "palette": "lagoon", "anchor": { "x": 0.5, "y": 0.85 } }
+    }
   },
   "defaultProfile": {
     "id": "default",
@@ -17,7 +20,7 @@
         "bindings": [
           { "gesture": "slide", "action": { "type": "brightness", "sensitivity": 400 } },
           { "gesture": "tap", "action": { "type": "keyboardShortcut", "shortcut": { "modifiers": "Ctrl", "key": "C" } } },
-          { "gesture": "slide", "direction": "down", "action": { "type": "clipboardHistory", "sensitivity": 12 } }
+          { "gesture": "slide", "direction": "down", "operation": "increase", "action": { "type": "clipboardHistory", "sensitivity": 12 } }
         ]
       },
       {

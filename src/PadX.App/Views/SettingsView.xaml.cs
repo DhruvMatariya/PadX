@@ -39,6 +39,19 @@ public partial class SettingsView : UserControl
         }
     }
 
+    private async void ManagePresets(object sender, RoutedEventArgs args)
+    {
+        if (DataContext is not SettingsViewModel settings) return;
+        await settings.FlushAsync();
+        if (!IsLoaded) return;
+        if (settings.IsDirty || settings.NeedsReload)
+        {
+            ConfigurationDialog.ShowError("Review settings", "Resolve unsaved settings or reload them before managing presets.");
+            return;
+        }
+        new SharingDialog(settings) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
     private void ManageClipboard(object sender, RoutedEventArgs args)
     {
         if (Application.Current is App { HistoryCleanup: { } cleanup })

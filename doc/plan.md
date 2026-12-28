@@ -357,6 +357,16 @@ Each managed Reader gets a unique current-user pipe. Only OPEN, MOVE, COMMIT, nu
 
 [Implementation status and Windows checklist](windows-6i.md)
 
+### Milestone 6J — Presets and sharing
+
+Settings opens a modal review session after flushing its own pending edits. Other editors retain their draft conflict behavior. A preset stores the entire applied V2 object with local metadata in a generated file under `%APPDATA%\PadX\Presets`. The application locks the library for changes and checks the selected preset revision before rename, delete or preview. A damaged entry cannot replace the active configuration.
+
+The portable file is the [V2 example](padx-configuration-v2.example.json) format, saved as UTF-8 JSON with extension `.padx`. No wrapper, storage paths, preset metadata, clipboard data or live process state are added. Export validates a snapshot and atomically creates a new file. Import loads a proposed document with the existing strict parser and domain validator. The [schema](padx-configuration-v2.schema.json) describes the document. Runtime checks also enforce unique IDs, executable basenames, supported app IDs, in-bounds rectangles, valid operations, action settings and zone axes. Rules and assignments are nested, with no external files to resolve.
+
+Shared documents have a 4 MiB limit, at most 20 nesting levels below the root, 100,000 JSON values, 256 application profiles, 256 rules and zones per profile, eight bindings per zone and 512 UTF-16 units per string. Sharing rejects duplicate keys, unknown fields, malformed collections, control characters, directional overrides in text and obvious machine paths in labels. Only V2 is accepted. Supported older V2 files use existing defaults for omitted optional fields. No automatic V1 or future-version conversion occurs. Existing local Reader loading keeps its own compatibility rules.
+
+Review pins the candidate and original applied snapshot. The confirmed replacement uses the existing conditional save and activation pipeline. An observed disk revision is checked under the file lock before rotating the backup. The Reader receives the resulting revision through its normal reload channel. Startup settings apply next launch. See [architecture](../ARCHITECTURE.md) and [Windows checks](../IMPLEMENTATION_STATUS.md).
+
 ## Initial frontend prompt for Codex
 
 > Read this guide. Create IEdgePadEngine, its data types and a FakeEngine that emits sample touches. Then build EdgePad.App in WPF with MVVM: the editor screen, settings screen and tray menu, using only the interface. Keep styles in one resource dictionary so they are easy to change.

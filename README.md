@@ -67,6 +67,17 @@ Names match the foreground executable exactly, ignoring case. Use a browser’s 
 
 Applied profiles appear in the selectors without restarting. If a selected profile is removed, clean editors return to the default. Declining to discard a deleted profile’s unsaved edits keeps a detached draft with saving blocked. Clean editors follow the last selected saved profile when navigating between the profile and editing pages. An editor with an unapplied draft keeps its current selection until you apply it or confirm a profile switch. Dashboard always previews the default layout. After an acknowledgement, the next contact uses the newly saved profile configuration. A contact already down finishes using the configuration it started with.
 
+### Presets and sharing
+
+Open **Settings → Presets & sharing → Manage presets…**. Let automatic settings saves finish first. Apply any zone, profile or gesture drafts you want to include.
+
+- **Save current as preset** captures all applied V2 settings. Enter a unique name and optional description. Select a preset by typing its name in the list. Rename or delete it here. Deletion requires confirmation and leaves the active configuration alone.
+- **Review preset** or **Review factory defaults** shows what would replace the entire configuration. Factory defaults also remove application profiles. Save a preset first if you want to return to your layout.
+- **Export configuration** writes the applied snapshot as a new UTF-8 JSON file with a `.padx` extension. Choose a new local filename. Send that file to another user with a compatible PadX desktop and Reader. Check labels, application identifiers and shortcuts for private information before sharing. The file is plain text.
+- **Import configuration** opens a local `.padx` file for review. Inspect counts, app matches, settings, warnings and shortcuts. Cancel leaves everything unchanged. **Apply and save** asks for confirmation before replacing all profiles, zones and preferences. Gestures already underway finish with their previous settings.
+
+Presets live under `%APPDATA%\PadX\Presets`. Local descriptions, diagnostic data, clipboard contents, Windows cleanup preferences and runtime state stay out of exports. File sharing requires V2. Legacy V1 remains available through Reader’s explicit configuration switch. See [validation and compatibility](doc/plan.md#milestone-6j--presets-and-sharing) and the [Windows checklist](IMPLEMENTATION_STATUS.md).
+
 ### Global Settings
 
 Settings covers brightness and volume sensitivity, on-screen feedback, cursor lock, fullscreen auto-pause, practice mode, and desktop launch preferences. Settings saves valid changes automatically. Restore global defaults saves the built-in values after confirmation and keeps profiles and assignments. Opening minimized and starting Reader automatically apply the next time PadX opens. PadX loads saved settings on every launch.

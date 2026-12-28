@@ -1,0 +1,94 @@
+<Window x:Class="PadX.App.Views.SharingDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="clr-namespace:PadX.App.Views"
+        Title="Presets and sharing" Width="620" Height="610" MinWidth="420" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{StaticResource WorkspaceBrush}"
+        FontFamily="{StaticResource InterfaceFont}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Visible" />
+    </Window.Resources>
+    <Grid>
+        <DockPanel Margin="20" IsEnabled="{Binding Available}">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                <Image Width="32" Height="32" Source="/PadX.App;component/Resources/PadX.png"
+                       RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,11,0" />
+                <TextBlock Text="Presets &amp; sharing" FontSize="20" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+            </DockPanel>
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+                <Button DockPanel.Dock="Right" Content="Done" Style="{StaticResource DarkButton}" IsCancel="True"
+                        Visibility="{Binding Browsing, Converter={StaticResource Visible}}"/>
+                <ScrollViewer MaxHeight="84" VerticalScrollBarVisibility="Auto" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Message}" Style="{StaticResource BodySecondary}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Margin="0,0,10,0"/>
+                </ScrollViewer>
+            </DockPanel>
+            <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Reviewing, Converter={StaticResource Visible}}">
+                <WrapPanel HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <Button Content="Cancel" Command="{Binding CancelReviewCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,4"/>
+                    <Button Content="Apply and save…" Command="{Binding ApplyCommand}" Style="{StaticResource PrimaryButton}"/>
+                </WrapPanel>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+                <Grid>
+                    <StackPanel Visibility="{Binding Browsing, Converter={StaticResource Visible}}">
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="My presets" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Text="Save the applied settings, profiles and assignments together." Style="{StaticResource BodySecondary}" Margin="0,5,0,12"/>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="&#xE72C;" FontFamily="Segoe MDL2 Assets" Margin="8,0,0,0"
+                                            ToolTip="Refresh presets" AutomationProperties.Name="Refresh presets"
+                                            Command="{Binding RefreshCommand}" Style="{StaticResource DarkButton}"/>
+                                    <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                              DisplayMemberPath="Name" TextSearch.TextPath="Name" IsTextSearchEnabled="True"
+                                              AutomationProperties.Name="Saved presets" Style="{StaticResource DarkDropDown}" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding LibraryWarning}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"/>
+                                <StackPanel Visibility="{Binding HasPreset, Converter={StaticResource Visible}}">
+                                    <TextBlock Text="{Binding Selected.Description}" TextWrapping="Wrap" Margin="0,6,0,2"/>
+                                    <TextBlock Text="{Binding Selected.Created, StringFormat='Created {0:g} UTC'}" Style="{StaticResource BodySecondary}"/>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button Content="Review preset" Command="{Binding ReviewPresetCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6"/>
+                                        <Button Content="Rename…" Command="{Binding RenameCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6"/>
+                                        <Button Content="Delete…" Command="{Binding DeleteCommand}" Style="{StaticResource DestructiveButton}" Margin="0,0,0,6"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="Save current as preset…" Command="{Binding SavePresetCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6"/>
+                                    <Button Content="Review factory defaults" Command="{Binding DefaultsCommand}" Style="{StaticResource DarkButton}" Margin="0,0,0,6"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Share a configuration" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Text="The .padx file includes app names, labels and shortcuts. Review these before sharing. Imports always open for review." Style="{StaticResource BodySecondary}" Margin="0,5,0,12" TextWrapping="Wrap"/>
+                                <WrapPanel>
+                                    <Button Content="Import configuration…" Command="{Binding ImportCommand}" Style="{StaticResource DarkButton}" Margin="0,0,8,6"/>
+                                    <Button Content="Export configuration…" Command="{Binding ExportCommand}" Style="{StaticResource DarkButton}" Margin="0,0,0,6"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding Reviewing, Converter={StaticResource Visible}}">
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Preview.Source, StringFormat='Review · {0}'}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Preview.Counts}" Margin="0,6,0,10" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Preview.Settings}" Style="{StaticResource BodySecondary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Preview.Warnings}" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Profiles and assignments" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Text="{Binding Preview.Details}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </DockPanel>
+        <views:CursorGlow/>
+    </Grid>
+</Window>

@@ -10,6 +10,8 @@ public sealed class PadXConfigurationManager : IPadXConfigurationManager
     private readonly SemaphoreSlim storeOperations = new(1, 1);
     private readonly object applyGate = new();
     private bool savingDraft;
+    // Accessed under storeOperations. Null means never observed, empty means no saved file.
+    private string? savedRevision;
 
     public PadXConfigurationManager(ConfigurationService service, PadXEngine engine)
     {
@@ -71,10 +73,11 @@ public sealed class PadXConfigurationManager : IPadXConfigurationManager
                 savingDraft = true;
             }
 
-            var saved = await service.SaveAsync(configuration, cancellationToken).ConfigureAwait(false);
+            var saved = await service.SaveAsync(configuration, savedRevision, cancellationToken).ConfigureAwait(false);
             if (saved is not { Status: ConfigurationStatus.Success, Configuration: { } persisted })
                 return saved;
 
+            savedRevision = ConfigurationRevision.Compute(persisted);
             // Once the atomic write commits, complete desktop activation even if cancellation was requested.
             applied = engine.ApplyManagedConfiguration(persisted, expected);
             if (applied.Status != ConfigurationStatus.Success)
@@ -110,7 +113,11 @@ public sealed class PadXConfigurationManager : IPadXConfigurationManager
             if (expected is not null && !ReferenceEquals(expected, snapshot))
                 return new(ConfigurationStatus.Conflict, null,
                     [new("", "$", "The applied configuration changed before the save began.")]);
-            return await service.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+            var saved = await service.SaveAsync(snapshot, expected == null ? null : savedRevision, cancellationToken)
+                .ConfigureAwait(false);
+            if (saved is { Status: ConfigurationStatus.Success, Configuration: { } persisted })
+                savedRevision = ConfigurationRevision.Compute(persisted);
+            return saved;
         }
         finally
         {
@@ -126,12 +133,16 @@ public sealed class PadXConfigurationManager : IPadXConfigurationManager
         try
         {
             var loaded = await service.LoadAsync(cancellationToken).ConfigureAwait(false);
+            if (loaded.Status == ConfigurationStatus.NotFound)
+                savedRevision = "";
             if (loaded.Status is not (ConfigurationStatus.Success or ConfigurationStatus.Recovered) ||
                 loaded.Configuration is not { } configuration)
                 return loaded;
 
             cancellationToken.ThrowIfCancellationRequested();
             var applied = engine.ApplyManagedConfiguration(configuration, expected);
+            if (applied.Status == ConfigurationStatus.Success)
+                savedRevision = ConfigurationRevision.Compute(configuration);
             result = applied.Status == ConfigurationStatus.Success
                 ? loaded with { Configuration = applied.Configuration }
                 : applied with { Diagnostics = [.. loaded.Diagnostics, .. applied.Diagnostics] };
