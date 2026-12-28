@@ -17,6 +17,7 @@ public partial class App : Application
     private Task configurationLoad = Task.CompletedTask;
     private bool stopping;
     private TrayLevelControls? trayControls;
+    internal WindowsHistoryCleanup? HistoryCleanup { get; private set; }
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -37,6 +38,7 @@ public partial class App : Application
             if (preferences.StartMinimized)
                 MainWindow.WindowState = WindowState.Minimized;
             MainWindow.Show();
+            HistoryCleanup = new WindowsHistoryCleanup();
             trayControls = new TrayLevelControls(MainWindow, services.GetRequiredService<IPadXConfigurationManager>());
             var reader = services.GetRequiredService<IReaderProcessManager>();
             if (!preferences.DisableReaderAutoStart)
@@ -62,6 +64,8 @@ public partial class App : Application
             return;
         stopping = true;
         lifetime.Cancel();
+        HistoryCleanup?.Dispose();
+        HistoryCleanup = null;
         trayControls?.Dispose();
         trayControls = null;
         try
@@ -77,6 +81,8 @@ public partial class App : Application
 
         try
         {
+            if (services != null)
+                await services.GetRequiredService<SettingsViewModel>().FlushAsync();
             await DisposeServicesAsync();
         }
         catch (Exception error)
@@ -109,6 +115,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        HistoryCleanup?.Dispose();
+        HistoryCleanup = null;
         trayControls?.Dispose();
         lifetime.Cancel();
         if (services is not null)

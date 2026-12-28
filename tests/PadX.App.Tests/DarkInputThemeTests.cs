@@ -23,16 +23,13 @@ public sealed class DarkInputThemeTests
         Assert.True(inputs.Length >= minimumInputs);
         foreach (var input in inputs)
         {
-            var style = (string?)input.Attribute("Style") ?? "";
-            if (input.Name == Wpf + "TextBox")
+            var requiredStyle = input.Name.LocalName switch
             {
-                var reference = style.Replace("{StaticResource ", "").TrimEnd('}');
-                if (reference != "DarkTextInput")
-                    Assert.Equal("{StaticResource DarkTextInput}", (string?)FindStyle(document, reference).Attribute("BasedOn"));
-            }
-            else
-                Assert.Equal(input.Name == Wpf + "ComboBox"
-                    ? "{StaticResource DarkDropDown}" : "{StaticResource DarkCheckBox}", style);
+                "TextBox" => "DarkTextInput",
+                "ComboBox" => "DarkDropDown",
+                _ => "DarkCheckBox"
+            };
+            AssertUsesSharedStyle(document, input, requiredStyle);
         }
     }
 
@@ -68,11 +65,23 @@ public sealed class DarkInputThemeTests
     public void ButtonsAndExpandersUseSharedTemplates(string view)
     {
         var document = Load(view);
-        var roles = new[] { "{StaticResource DarkButton}", "{StaticResource PrimaryButton}", "{StaticResource DestructiveButton}" };
         foreach (var button in document.Descendants(Wpf + "Button"))
-            Assert.Contains((string?)button.Attribute("Style"), roles);
+            AssertUsesSharedStyle(document, button, "DarkButton", "PrimaryButton", "DestructiveButton");
         foreach (var expander in document.Descendants(Wpf + "Expander"))
-            Assert.Equal("{StaticResource DarkExpander}", (string?)expander.Attribute("Style"));
+        {
+            if (view == "ZoneEditorView" && (string?)expander.Attribute("Style") == "{StaticResource PropertyDisclosure}")
+            {
+                var disclosure = FindStyle(document, "PropertyDisclosure");
+                var toggle = Assert.Single(disclosure.Descendants(Wpf + "ToggleButton"));
+                Assert.Equal("{StaticResource DarkExpanderToggle}", (string?)toggle.Attribute("Style"));
+                Assert.Equal("{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}",
+                    (string?)toggle.Attribute("IsChecked"));
+                Assert.Contains(disclosure.Descendants(Wpf + "ContentPresenter"),
+                    content => (string?)content.Attribute(Xaml + "Name") == "PropertyDetails");
+            }
+            else
+                AssertUsesSharedStyle(document, expander, "DarkExpander");
+        }
     }
 
     [Fact]
@@ -109,6 +118,23 @@ public sealed class DarkInputThemeTests
 
     private static XDocument Load(string name) =>
         XDocument.Load(Path.Combine(AppContext.BaseDirectory, "ThemeFixture", name + ".xaml"));
+
+    private static void AssertUsesSharedStyle(XDocument document, XElement control, params string[] sharedStyles)
+    {
+        var reference = (string?)control.Attribute("Style");
+        var sharedReferences = sharedStyles.Select(key => $"{{StaticResource {key}}}").ToArray();
+        if (sharedReferences.Contains(reference))
+            return;
+
+        const string prefix = "{StaticResource ";
+        Assert.NotNull(reference);
+        Assert.StartsWith(prefix, reference);
+        Assert.EndsWith("}", reference);
+        var localStyle = FindStyle(document, reference[prefix.Length..^1]);
+        Assert.Contains((string?)localStyle.Attribute("BasedOn"), sharedReferences);
+        Assert.DoesNotContain(localStyle.Elements(Wpf + "Setter"),
+            setter => (string?)setter.Attribute("Property") == "Template");
+    }
 
     private static XElement FindStyle(XDocument document, string key) =>
         Assert.Single(document.Descendants(Wpf + "Style"), style => (string?)style.Attribute(Xaml + "Key") == key);

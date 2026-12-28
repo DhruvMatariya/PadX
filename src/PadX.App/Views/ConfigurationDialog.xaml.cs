@@ -27,6 +27,13 @@ public partial class ConfigurationDialog : Window
     internal static bool Confirm(string title, string message) =>
         new ConfigurationDialog(title, message, isConfirmation: true).ShowDialog() == true;
 
+    internal static bool Confirm(Window owner, string title, string message, string action)
+    {
+        var dialog = new ConfigurationDialog(title, message, true) { Owner = owner };
+        dialog.AcceptButton.Content = action;
+        return dialog.ShowDialog() == true;
+    }
+
     internal static void ShowError(string title, string message) =>
         new ConfigurationDialog(title, message, isConfirmation: false).ShowDialog();
 

@@ -11,10 +11,77 @@ namespace PadX.App.Views;
 
 public partial class MainWindow : Window
 {
+    public static string AppVersion => typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+
     public MainWindow()
     {
         InitializeComponent();
         SourceInitialized += DesktopCaption.UseDarkCaption;
+        // Preview on every launch for now. Gate here on first use per Windows user for release.
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            ContentRendered += StartWelcome;
+            StateChanged += StartWelcome;
+            PreviewKeyDown += DismissWelcome;
+        }
+        else
+            Welcome.Visibility = Visibility.Collapsed;
+    }
+
+    private void StartWelcome(object? sender, EventArgs args)
+    {
+        if (!IsLoaded || WindowState == WindowState.Minimized || Welcome.ActualWidth == 0)
+            return;
+
+        ContentRendered -= StartWelcome;
+        StateChanged -= StartWelcome;
+        var rise = new TranslateTransform();
+        WelcomeTitle.RenderTransform = rise;
+        var duration = TimeSpan.FromMilliseconds(300);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        rise.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(4, 0, duration)
+        {
+            EasingFunction = ease
+        });
+        WelcomeTitle.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration)
+        {
+            EasingFunction = ease
+        });
+
+        var zoom = new ScaleTransform();
+        WelcomeMark.RenderTransform = zoom;
+        var endScale = Math.Max(Welcome.ActualWidth, Welcome.ActualHeight) / WelcomeMark.Width * .85;
+        var expand = new DoubleAnimation(1, endScale, TimeSpan.FromMilliseconds(780))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(570),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+        };
+        zoom.BeginAnimation(ScaleTransform.ScaleXProperty, expand);
+        zoom.BeginAnimation(ScaleTransform.ScaleYProperty, expand);
+
+        WelcomeLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(210))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(500),
+            EasingFunction = ease
+        });
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(455))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(895),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+        };
+        fade.Completed += DismissWelcome;
+        Welcome.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void DismissWelcome(object? sender, EventArgs args)
+    {
+        if (args is InputEventArgs input)
+            input.Handled = true;
+        ContentRendered -= StartWelcome;
+        StateChanged -= StartWelcome;
+        PreviewKeyDown -= DismissWelcome;
+        Welcome.Visibility = Visibility.Collapsed;
+        Welcome.BeginAnimation(OpacityProperty, null);
     }
 
     internal void SetTouchpadTestActive(bool active)

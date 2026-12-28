@@ -64,7 +64,7 @@
             <StackPanel x:Name="Actions" Orientation="Horizontal">
                 <Button Style="{StaticResource PlacementAction}" Click="RotatePreview"
                         ToolTip="Rotate 90° (R)" AutomationProperties.Name="Rotate 90 degrees">
-                    <Path Data="M 13,6 A 5,5 0 1 0 12,12 M 13,2 V 6 H 9" Stroke="{StaticResource AccentBrush}"
+                    <Path Data="M 13,6 A 5,5 0 1 0 12,12 M 13,2 V 6 H 9" Stroke="{StaticResource TextBrush}"
                           StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                 </Button>
                 <Button Style="{StaticResource PlacementAction}" IsCancel="True"

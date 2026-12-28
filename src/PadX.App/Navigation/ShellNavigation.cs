@@ -20,6 +20,7 @@ internal sealed class ShellNavigation : ObservableObject
         ApplicationProfilesViewModel profiles, SettingsViewModel settings, TestTouchpadViewModel? test = null)
     {
         Test = test;
+        Reader = dashboard.Reader;
         List<NavigationItem> pages =
         [
             new("Dashboard", "\uE80F", dashboard),
@@ -46,6 +47,7 @@ internal sealed class ShellNavigation : ObservableObject
     }
 
     public IReadOnlyList<NavigationItem> Destinations { get; }
+    public ReaderControlsViewModel? Reader { get; }
     public TestTouchpadViewModel? Test { get; }
     public IRelayCommand OpenGesturesCommand { get; }
     public IRelayCommand OpenTestCommand { get; }

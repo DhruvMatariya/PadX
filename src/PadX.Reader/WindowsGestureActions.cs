@@ -4,16 +4,18 @@ using System.Runtime.InteropServices;
 using System.Globalization;
 using PadX.Core;
 
-internal sealed class WindowsGestureActions(TouchHistory history) : IGestureActions
+internal sealed class WindowsGestureActions(TouchHistory history, ScreenshotSound shutter) : IGestureActions
 {
     public void Send(KeyboardShortcut shortcut)
     {
+        var capture = shutter.BeforeShortcut(shortcut);
         shortcut.Dispatch(key => GetAsyncKeyState(key) < 0, (key, down) =>
         {
             var input = new Input { Type = 1, Key = (ushort)key,
                 Flags = (down ? 0u : 2u) | (key is >= 33 and <= 40 or 45 or 46 or 91 ? 1u : 0u) };
             return SendInput(1, ref input, Marshal.SizeOf<Input>()) == 1;
         });
+        shutter.AfterShortcut(capture);
         history.Add("Shortcut sent");
     }
 

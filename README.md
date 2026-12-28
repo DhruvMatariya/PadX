@@ -45,7 +45,9 @@ Open **Gestures & Actions**, choose the profile and zone, and select a gesture. 
 
 **Tap shortcuts.** Choose **Single tap** or **Double tap → Keyboard Shortcut → Record Shortcut**. Press the combination or use the key picker for combinations intercepted by Windows. Confirm, then **Apply and Save**. A tap sends keys to the focused app after release. With double tap assigned, allow 300 ms for the second release. Practice mode and confirmed Configuration Test suppress actions. Release held modifiers before tapping. Windows can block simulated input into elevated apps.
 
-**Clipboard History.** Use the bundled desktop and Reader on Windows 10 version 2004 or later, including Windows 11. Enable history in Windows Settings → System → Clipboard and enable **Allow Clipboard History gestures** in PadX Settings. Save, then assign **Clipboard History** to each desired swipe. For **Slide left** and **Slide right**, create a wide horizontal zone in Zone Editor, for example along the top. Tall zones offer **Slide up** and **Slide down**. Choose **Previous item** or **Next item** independently for each swipe. Left and up default to previous, right and down to next. Save again. Slide to open the preview, reverse to move back through the list, and lift to copy the highlighted text item. Paste yourself with Ctrl+V. Touch with a second finger to cancel. Speed defaults to 12 rows per usable zone length and accepts 1–50. Non-text items are labelled and cannot be selected for copying.
+**Clipboard History.** Use the bundled desktop and Reader on Windows 10 version 2004 or later, including Windows 11. Enable history in Windows Settings → System → Clipboard and enable **Allow Clipboard History gestures** in PadX Settings. Then assign **Clipboard History** to each desired swipe. For **Slide left** and **Slide right**, create a wide horizontal zone in Zone Editor, for example along the top. Tall zones offer **Slide up** and **Slide down**. Choose **Previous item** or **Next item** independently for each swipe. Left and up default to previous, right and down to next. Save again. Slide to open the preview, reverse to move back through the list, and lift to copy the highlighted text or bitmap image. Paste yourself with Ctrl+V. After copying, the bottom-right history panel stays open for five seconds. Hover to keep it open, scroll to browse, or use the × to remove a row from Windows history. Image thumbnails are decoded in memory only. Touch with a second finger to cancel. Speed defaults to 12 rows per usable zone length and accepts 1–50. PadX selects the original Windows history item without saving an image file. Other formats, including files, are labelled as unsupported.
+
+**Settings → Clipboard history → Manage clipboard** lets you refresh the list, remove an item, or clear all listed items after confirmation. These changes affect Windows history across apps. Optional 24-hour cleanup removes each item once it reaches 24 hours, including older items already present when enabled. Pinned items may also be deleted. PadX checks every minute while running and on activation, and catches up on launch if Windows grants access. This device-local preference is separate from gesture settings.
 
 History gestures are off by default. PadX reads Windows history on demand and displays short previews that may contain sensitive text. It keeps no history database and sends no clipboard content to Reader or diagnostics. Windows may deny background access, including when another app has focus. PadX shows a notice and leaves the clipboard alone on denial. Native behavior still needs Windows verification.
 
@@ -67,7 +69,7 @@ Applied profiles appear in the selectors without restarting. If a selected profi
 
 ### Global Settings
 
-Settings covers brightness and volume sensitivity, on-screen feedback, cursor lock, fullscreen auto-pause, practice mode, and desktop launch preferences. Apply and Save works the same way as in the editors. Reset Draft reloads the applied values. Restore Global Defaults prepares the built-in global values and keeps profiles and assignments. Opening minimized and starting Reader automatically apply the next time PadX opens. PadX loads saved settings on every launch.
+Settings covers brightness and volume sensitivity, on-screen feedback, cursor lock, fullscreen auto-pause, practice mode, and desktop launch preferences. Settings saves valid changes automatically. Restore global defaults saves the built-in values after confirmation and keeps profiles and assignments. Opening minimized and starting Reader automatically apply the next time PadX opens. PadX loads saved settings on every launch.
 
 With fullscreen auto-pause on, the foreground fullscreen window blocks new gestures. A gesture in progress can finish. Leave fullscreen and lift your finger before starting another gesture. Dashboard displays the pause reason. The desktop confirms the saved configuration revision when Reader starts.
 
@@ -99,6 +101,8 @@ Run the shell on Windows:
 ```sh
 dotnet run --project src/PadX.App/PadX.App.csproj --framework net10.0-windows10.0.19041.0
 ```
+
+The welcome animation currently replays on every launch for testing. Click or press a key to skip it. Before release, limit playback to the first launch for each Windows user on each device.
 
 Run the platform-independent tests on Windows or macOS:
 

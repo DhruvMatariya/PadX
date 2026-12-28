@@ -138,6 +138,28 @@ public partial class LevelWidget : UserControl
         InlineHost.Width = InlineHost.Height = compact ? 20 : 24;
     }
 
+    internal static (string Start, string End, string Edge, string Text, string Rail, string Tile, string Accent, bool Light)
+        PaletteColors(WidgetPalette palette, bool brightness)
+    {
+        bool light = palette == WidgetPalette.Porcelain || (palette == WidgetPalette.System && WindowsUsesLightMode());
+        return palette switch
+        {
+            WidgetPalette.Aurora => ("#F2302156", "#F327395D", "#BAA98CEE", "#FCF6FF", "#695484", "#5B437E", "#BC9AFF", light),
+            WidgetPalette.Lagoon => ("#F2244248", "#F219303C", "#9E66BCBE", "#F1FFFD", "#476A72", "#335D65", "#83E7D7", light),
+            WidgetPalette.Ember => ("#F2522B3A", "#F23A2639", "#A7D18A82", "#FFF4F2", "#6C4955", "#774555", "#FFC19A", light),
+            WidgetPalette.Rose => ("#DF51293F", "#EE36223D", "#D38B9F", "#FFF2F7", "#795166", "#68364B", "#F5ABC7", light),
+            WidgetPalette.Jade => ("#E72E5040", "#EE1D3934", "#77BB91", "#F1FFF7", "#527663", "#3D674E", "#8FF0B3", light),
+            WidgetPalette.Amber => ("#E7543C23", "#EE332B24", "#B7864D", "#FFF7E6", "#806648", "#684B30", "#FFCE79", light),
+            WidgetPalette.Glacier => ("#DB304668", "#ED253147", "#87B3DC", "#F2FAFF", "#547094", "#345475", "#A3D4FF", light),
+            WidgetPalette.Graphite => ("#F1333640", "#F1202229", "#777D8E", "#F5F7FD", "#575B68", "#3E4250", "#BFC8DA", light),
+            WidgetPalette.Lilac => ("#E8513B68", "#EE302640", "#B28ACD", "#FCF2FF", "#79618B", "#603D78", "#E1B7FF", light),
+            _ when light => ("#FAFFFFFF", "#F4E9ECF6", "#FFD6D9DF", "#202331", "#FFDDE2E9",
+                brightness ? "#FAE9D2" : "#DCEBFE", brightness ? "#904A0D" : "#1758AA", light),
+            _ => ("#F42B2639", "#F420202E", "#90776B90", "#F5F2FC", "#50475E",
+                brightness ? "#594631" : "#364560", brightness ? "#FFD18B" : "#A5C9FF", light)
+        };
+    }
+
     private void ApplyAppearance()
     {
         var layout = EffectiveLayout;
@@ -156,24 +178,7 @@ public partial class LevelWidget : UserControl
 
         var palette = Design?.Palette ?? WidgetDesign.LegacyPalette(Theme);
         bool brightness = ActionType == DefaultSlideConfiguration.Brightness;
-        bool light = palette == WidgetPalette.Porcelain || (palette == WidgetPalette.System && WindowsUsesLightMode());
-        (string Start, string End, string Edge, string Text, string Rail, string Tile, string Accent) colors = palette switch
-        {
-            WidgetPalette.Aurora => ("#F2302156", "#F327395D", "#BAA98CEE", "#FCF6FF", "#695484", "#5B437E", "#BC9AFF"),
-            WidgetPalette.Lagoon => ("#F2244248", "#F219303C", "#9E66BCBE", "#F1FFFD", "#476A72", "#335D65", "#83E7D7"),
-            WidgetPalette.Ember => ("#F2522B3A", "#F23A2639", "#A7D18A82", "#FFF4F2", "#6C4955", "#774555", "#FFC19A"),
-            WidgetPalette.Rose => ("#DF51293F", "#EE36223D", "#D38B9F", "#FFF2F7", "#795166", "#68364B", "#F5ABC7"),
-            WidgetPalette.Jade => ("#E72E5040", "#EE1D3934", "#77BB91", "#F1FFF7", "#527663", "#3D674E", "#8FF0B3"),
-            WidgetPalette.Amber => ("#E7543C23", "#EE332B24", "#B7864D", "#FFF7E6", "#806648", "#684B30", "#FFCE79"),
-            WidgetPalette.Glacier => ("#DB304668", "#ED253147", "#87B3DC", "#F2FAFF", "#547094", "#345475", "#A3D4FF"),
-            WidgetPalette.Graphite => ("#F1333640", "#F1202229", "#777D8E", "#F5F7FD", "#575B68", "#3E4250", "#BFC8DA"),
-            WidgetPalette.Lilac => ("#E8513B68", "#EE302640", "#B28ACD", "#FCF2FF", "#79618B", "#603D78", "#E1B7FF"),
-            _ when light => ("#FAFFFFFF", "#F4E9ECF6", "#FFD6D9DF", "#202331", "#FFDDE2E9",
-                brightness ? "#FAE9D2" : "#DCEBFE", brightness ? "#904A0D" : "#1758AA"),
-            _ => ("#F42B2639", "#F420202E", "#90776B90", "#F5F2FC", "#50475E",
-                brightness ? "#594631" : "#364560", brightness ? "#FFD18B" : "#A5C9FF")
-        };
-
+        var colors = PaletteColors(palette, brightness);
         var accentColor = WidgetDesign.IsAccent(Design?.Accent) ? Design!.Accent! : colors.Accent;
         var accent = BrushFrom(accentColor);
         fill = palette == WidgetPalette.Aurora && Design?.Accent is null ? Gradient(accentColor, "#73E4E4") : accent;
@@ -207,7 +212,7 @@ public partial class LevelWidget : UserControl
         Speaker.Visibility = brightness ? Visibility.Collapsed : Visibility.Visible;
         Sun.Visibility = brightness ? Visibility.Visible : Visibility.Collapsed;
         SetInk(accent);
-        TileTrack.Background = VerticalTrack.Background = BrushFrom(light ? "#BAAEB6C4" : "#A0000000");
+        TileTrack.Background = VerticalTrack.Background = BrushFrom(colors.Light ? "#BAAEB6C4" : "#A0000000");
         foreach (Border cell in TileDots.Children)
             cell.Background = fill;
         foreach (Border cell in VerticalDots.Children)

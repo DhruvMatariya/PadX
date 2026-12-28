@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.IO.Pipes;
 using System.Windows;
-using System.Windows.Controls;
+using PadX.App.Views;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Windows.ApplicationModel.DataTransfer;
@@ -27,10 +27,15 @@ internal sealed class WindowsHistory : IHistorySource
         {
             token.ThrowIfCancellationRequested();
             var content = item.Content;
+            if (content.Contains(StandardDataFormats.Bitmap))
+            {
+                // Windows owns the bitmap. Select its original history item without reading pixel data.
+                entries.Add(new HistoryEntry("Image", false, item) { IsImage = true });
+                continue;
+            }
             if (!content.Contains(StandardDataFormats.Text))
             {
-                var kind = content.Contains(StandardDataFormats.Bitmap) ? "Image" :
-                    content.Contains(StandardDataFormats.StorageItems) ? "Files" : "Non-text item";
+                var kind = content.Contains(StandardDataFormats.StorageItems) ? "Files" : "Other format";
                 entries.Add(new($"{kind} · unsupported", false, item));
                 continue;
             }
@@ -62,8 +67,9 @@ internal sealed class WindowsClipboardHost : IDisposable
     private readonly CancellationTokenSource stopping = new();
     private readonly string name = $"PadX-clipboard-{Guid.NewGuid():N}";
     private Window? overlay;
-    private StackPanel? contentPanel;
-    private StackPanel Panel => contentPanel ??= new StackPanel();
+    private ClipboardPanel? panel;
+    private DispatcherTimer? dismiss;
+    private bool reviewing;
 
     public WindowsClipboardHost(ProcessStartInfo start)
     {
@@ -82,7 +88,7 @@ internal sealed class WindowsClipboardHost : IDisposable
                 using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(token);
-                var session = new ClipboardSession(new WpfUiDispatcher(dispatcher), new WindowsHistory(), Render, Hide, Notice);
+                var session = new ClipboardSession(new WpfUiDispatcher(dispatcher), new WindowsHistory(), Render, Hide, Notice, Review);
                 try { await session.RunAsync(pipe, token); }
                 catch (IOException) { }
                 catch (Exception) when (!token.IsCancellationRequested)
@@ -95,30 +101,33 @@ internal sealed class WindowsClipboardHost : IDisposable
         catch (Exception) { Trace.TraceWarning("Clipboard navigation stopped."); }
     }
 
-    private static Window Card(StackPanel content)
+    private static Window Card(ClipboardPanel content)
     {
-        var area = SystemParameters.WorkArea;
         var window = new Window
         {
-            Title = "PadX", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
+            Title = "PadX Clipboard", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
             ShowActivated = false, ShowInTaskbar = false, Topmost = true, Focusable = false,
-            AllowsTransparency = true, Background = Brushes.Transparent, IsHitTestVisible = false,
-            Width = Math.Min(area.Width, 390), SizeToContent = SizeToContent.Height,
-            Left = area.Left + Math.Max(0, (area.Width - 390) / 2), Top = Math.Max(area.Top, area.Bottom - 310),
-            Content = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(43, 38, 57)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(119, 107, 144)),
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(14), Child = content
-            }
+            AllowsTransparency = true, Background = Brushes.Transparent,
+            SizeToContent = SizeToContent.Height, Content = content
         };
+        void Position()
+        {
+            var area = SystemParameters.WorkArea;
+            double gap = Math.Min(18, area.Width / 12);
+            window.Width = Math.Min(area.Width - gap * 2, 392);
+            window.MaxHeight = Math.Max(1, area.Height - gap * 2);
+            window.Left = area.Right - gap - window.Width;
+            window.Top = Math.Max(area.Top, area.Bottom - gap - window.ActualHeight);
+        }
+        Position();
+        window.SizeChanged += (_, _) => Position();
+        window.IsVisibleChanged += (_, _) => { if (window.IsVisible) Position(); };
         window.SourceInitialized += (_, _) =>
         {
             const int extendedStyle = -20;
-            const int passThroughToolWindowNoActivate = 0x00000020 | 0x00000080 | 0x08000000;
+            const int toolWindowNoActivate = 0x00000080 | 0x08000000;
             var handle = new WindowInteropHelper(window).Handle;
-            SetWindowLongW(handle, extendedStyle, GetWindowLongW(handle, extendedStyle) | passThroughToolWindowNoActivate);
+            SetWindowLongW(handle, extendedStyle, GetWindowLongW(handle, extendedStyle) | toolWindowNoActivate);
         };
         return window;
     }
@@ -128,33 +137,30 @@ internal sealed class WindowsClipboardHost : IDisposable
     [DllImport("user32.dll")]
     private static extern int SetWindowLongW(nint window, int index, int value);
 
-    private static TextBlock Line(string text) => new()
-    {
-        Text = text, Foreground = Brushes.White, FontFamily = new FontFamily("Corbel, Segoe UI"), FontSize = 15, Padding = new Thickness(8, 6, 8, 6),
-        TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight
-    };
-
     private void Render(ClipboardSelection selection)
     {
-        Panel.Children.Clear();
-        var entries = selection.Entries;
-        var heading = Line($"Clipboard history · {selection.Index + 1} of {entries.Count}");
-        heading.FontWeight = FontWeights.SemiBold;
-        Panel.Children.Add(heading);
-        var first = Math.Clamp(selection.Index - 2, 0, Math.Max(0, entries.Count - 5));
-        for (var i = first; i < Math.Min(first + 5, entries.Count); i++)
+        if (overlay == null)
         {
-            var row = Line($"{i + 1}   {entries[i].Preview}");
-            if (i == selection.Index)
-                row.Background = new SolidColorBrush(Color.FromRgb(80, 66, 110));
-            Panel.Children.Add(row);
+            panel = new ClipboardPanel();
+            overlay = Card(panel);
+            dismiss = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            dismiss.Tick += (_, _) => { if (overlay.IsMouseOver) dismiss.Stop(); else Hide(); };
+            overlay.MouseEnter += (_, _) => dismiss.Stop();
+            overlay.MouseLeave += (_, _) => { if (reviewing) dismiss.Start(); };
         }
-        var hint = Line(entries[selection.Index].IsText ? "Lift to copy · two fingers cancel" : "Unsupported · lift to close");
-        hint.Foreground = new SolidColorBrush(Color.FromRgb(195, 187, 210));
-        Panel.Children.Add(hint);
-        overlay ??= Card(Panel);
+        reviewing = false;
+        dismiss!.Stop();
+        panel!.ShowEntries(selection.Entries, selection.Index);
         if (!overlay.IsVisible)
             overlay.Show();
+    }
+
+    private void Review(IReadOnlyList<HistoryEntry> entries, int index)
+    {
+        if (panel == null || overlay == null || !overlay.IsVisible) return;
+        reviewing = true;
+        panel.Review(entries, index);
+        if (!overlay.IsMouseOver) dismiss!.Start();
     }
 
     private static void Notice(HistoryResult status)
@@ -165,22 +171,26 @@ internal sealed class WindowsClipboardHost : IDisposable
             HistoryResult.Empty => "Windows Clipboard History is empty.",
             HistoryResult.Denied => "Windows denied access to Clipboard History.",
             HistoryResult.Deleted => "This item is no longer available.",
-            HistoryResult.Unsupported => "Only text items can be selected.",
+            HistoryResult.Unsupported => "Choose a text item or an image.",
             _ => "Windows could not complete the clipboard request."
         };
-        var content = new StackPanel();
-        content.Children.Add(Line(message));
+        var content = new ClipboardPanel();
+        content.ShowNotice(message);
         var notice = Card(content);
         notice.Show();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        notice.MouseEnter += (_, _) => timer.Stop();
+        notice.MouseLeave += (_, _) => timer.Start();
         timer.Tick += (_, _) => { timer.Stop(); notice.Close(); };
         timer.Start();
     }
 
     private void Hide()
     {
+        reviewing = false;
+        dismiss?.Stop();
         overlay?.Hide();
-        Panel.Children.Clear();
+        panel?.Clear();
     }
 
     public void Dispose()
