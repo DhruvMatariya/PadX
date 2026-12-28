@@ -5,7 +5,7 @@ using PadX.Core.Configuration;
 
 namespace PadX.App.ViewModels;
 
-internal sealed record AssignedApplication(ApplicationMatchRule Rule, string Name);
+internal sealed record AssignedApplication(ApplicationMatchRule Rule, string Name, object? Icon);
 
 internal sealed class ProfileListItem(ProfileConfiguration profile, bool fallback = false) : ObservableObject
 {
@@ -56,6 +56,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
 
     private readonly IApplicationDiscovery? discovery;
     private IReadOnlyList<DiscoveredApplication> catalog = [];
+    private readonly Dictionary<string, DiscoveredApplication> picked = new(StringComparer.OrdinalIgnoreCase);
     private bool loaded;
     [ObservableProperty] private string search = "";
     [ObservableProperty] private string? discoveryError;
@@ -169,13 +170,17 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             AddExecutable(app.Executable);
         if (RuleError == null)
         {
+            picked[app.ApplicationId ?? app.Executable] = app;
+            OnPropertyChanged(nameof(AssignedApps));
             SelectedApplication = null;
             Search = "";
         }
     }
 
     public ReaderControlsViewModel? Reader { get; }
-    public bool ShowSaveActions => CanShowAssignments || IsDirty || HasConflict || saving;
+    public bool ShowProfileStatus => ShowSaveActions || Message != null || Errors.Count > 0;
+    partial void OnMessageChanged(string? value) => OnPropertyChanged(nameof(ShowProfileStatus));
+    public bool ShowSaveActions => IsDirty || HasConflict || saving;
     public bool CanShowAssignments => SelectedProfile is { IsFallback: false };
     public bool CanEdit => !saving && SelectedProfile is { IsFallback: false };
     public bool CanSelect => !saving;
@@ -184,7 +189,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
     public bool HasApplicationProfiles => Profiles.Count > 1;
     public string DraftStatus => saving ? "Saving and synchronizing…" :
         HasConflict ? "The active configuration changed. Reload active profiles to continue." :
-        IsDirty ? "Unapplied profile changes" : "Profiles saved";
+        IsDirty ? "Unapplied profile changes" : "";
 
     public ProfileListItem? SelectedProfile
     {
@@ -227,8 +232,11 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
 
     public IReadOnlyList<ApplicationMatchRule> Rules => SelectedProfile?.Profile.ApplicationRules ?? [];
     public IEnumerable<AssignedApplication> AssignedApps => Rules.Select(rule =>
-        new AssignedApplication(rule, catalog.FirstOrDefault(app => string.Equals(app.ApplicationId ?? app.Executable,
-            rule.Identity, StringComparison.OrdinalIgnoreCase))?.Name ?? rule.Identity));
+    {
+        var app = picked.GetValueOrDefault(rule.Identity) ?? catalog.FirstOrDefault(item =>
+            string.Equals(item.ApplicationId ?? item.Executable, rule.Identity, StringComparison.OrdinalIgnoreCase));
+        return new AssignedApplication(rule, app?.Name ?? rule.Identity, app?.Icon);
+    });
 
     public string RuleText
     {
@@ -364,7 +372,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             !confirmation.Confirm("Reload active profiles", "Discard the unapplied profile changes?")))
             return;
         Reload(manager.GetCurrent());
-        Message = "Profiles reloaded from the active configuration.";
+        Message = null;
     }
 
     [RelayCommand(CanExecute = nameof(CanApply))]
@@ -406,7 +414,8 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
                 }
             }
             Observe(manager.GetCurrent());
-            Message = result.Message;
+            Message = result.Desktop.Status != ConfigurationStatus.Success || result.Reader?.State == ReaderSyncState.Failed
+                ? result.Message : null;
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
@@ -462,6 +471,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
             .. manager.Validate(draft).Select(error => $"{error.Path} · {error.Message}"),
             .. pending.Select(item => $"Add or clear the pending executable name in {item.Profile.DisplayName}.")
         ];
+        OnPropertyChanged(nameof(ShowProfileStatus));
         OnPropertyChanged(nameof(ShowSaveActions));
         OnPropertyChanged(nameof(CanShowAssignments));
         OnPropertyChanged(nameof(CanEdit));
@@ -536,6 +546,7 @@ internal sealed partial class ApplicationProfilesViewModel : ObservableObject, I
         Profiles = [new(snapshot.DefaultProfile, true), .. snapshot.ApplicationProfiles.Select(profile => new ProfileListItem(profile))];
         selectedProfile = Profiles.FirstOrDefault(item => item.Profile.Id == id) ?? Profiles[0];
         HasConflict = false;
+        Message = null;
         RuleError = null;
         NotifySelection();
         Refresh();

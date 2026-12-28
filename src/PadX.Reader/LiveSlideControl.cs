@@ -24,9 +24,10 @@ internal static class LiveSlideControl
         await using var cursorLock = new WindowsCursorLock(Console.Error.WriteLine);
         await using var overlay = new LevelOverlayHost(Console.Error.WriteLine);
         var history = new TouchHistory();
+        using var shutter = new ScreenshotSound { Enabled = version2?.Global.ScreenshotSoundEnabled == true };
         await using var runner = new SlideActionRunner(WindowsLevelControls.CreateRegistry(Console.WriteLine),
             error => { history.Add("Action failed · " + error.Message); Console.Error.WriteLine(error.Message); }, Console.Error.WriteLine, cursorLock, overlay.Publish)
-        { GestureActions = new WindowsGestureActions(history) };
+        { GestureActions = new WindowsGestureActions(history, shutter) };
         await using var foreground = managed || version2?.ApplicationProfiles.Any(profile => profile.Enabled) == true
             ? new WindowsForegroundApplication(Console.Error.WriteLine) : null;
         var engine = version1 is not null ? new PadXEngine(version1, runner) : new PadXEngine(version2!, runner, foreground);
@@ -136,6 +137,7 @@ internal static class LiveSlideControl
                 lock (pauseGate)
                 {
                     global = snapshot.Global;
+                    shutter.Enabled = snapshot.Global.ScreenshotSoundEnabled;
                     PublishPause();
                 }
             }));

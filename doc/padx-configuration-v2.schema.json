@@ -80,6 +80,7 @@
       "additionalProperties": false,
       "properties": {
         "pauseInFullscreen": { "type": "boolean", "default": true },
+        "screenshotSoundEnabled": { "type": "boolean", "default": false },
         "clipboardHistoryEnabled": { "type": "boolean", "default": false },
         "startInPracticeMode": { "type": "boolean", "default": false },
         "disableReaderAutoStart": { "type": "boolean", "default": false },

@@ -3,7 +3,9 @@ namespace PadX.App.Services;
 internal enum HistoryResult { Ready, Disabled, Empty, Denied, Deleted, Failed, Unsupported }
 internal sealed record HistoryEntry(string Preview, bool IsText, object Native)
 {
-    public override string ToString() => IsText ? "Text item" : "Unsupported item";
+    public bool IsImage { get; init; }
+    public bool CanCopy => IsText || IsImage;
+    public override string ToString() => IsText ? "Text item" : IsImage ? "Image" : "Unsupported item";
 
     public static string Shorten(string text)
     {
@@ -60,7 +62,7 @@ internal sealed class ClipboardSelection(IHistorySource source) : IDisposable
         try
         {
             var entry = Entries[Index];
-            return entry.IsText ? source.Select(entry.Native) : HistoryResult.Unsupported;
+            return entry.CanCopy ? source.Select(entry.Native) : HistoryResult.Unsupported;
         }
         catch (UnauthorizedAccessException) { return HistoryResult.Denied; }
         catch (Exception) { return HistoryResult.Failed; }

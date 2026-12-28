@@ -3,6 +3,15 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:PadX.App.Controls" x:Name="Page">
     <UserControl.Resources>
+        <SolidColorBrush x:Key="TouchpadSurfaceBrush" Color="#2A2A2D" />
+        <SolidColorBrush x:Key="ZoneBlueBrush" Color="#5069768F" />
+        <SolidColorBrush x:Key="ZoneTealBrush" Color="#506B8073" />
+        <SolidColorBrush x:Key="ZoneVioletBrush" Color="#507E708C" />
+        <Style x:Key="GesturePicker" TargetType="ComboBox" BasedOn="{StaticResource DarkDropDown}">
+            <Setter Property="Background" Value="#18181A" />
+            <Setter Property="BorderBrush" Value="{StaticResource GlassEdgeBrush}" />
+            <Setter Property="MinHeight" Value="34" />
+        </Style>
         <BooleanToVisibilityConverter x:Key="VisibleWhen" />
         <Style x:Key="Field" TargetType="TextBox" BasedOn="{StaticResource DarkTextInput}">
             <Setter Property="Padding" Value="6,4" />
@@ -18,7 +27,7 @@
                 <DockPanel>
                     <TextBlock Text="Profile" Style="{StaticResource BodySecondary}" VerticalAlignment="Center" Margin="0,0,12,0" />
                     <Button DockPanel.Dock="Right" Content="Apply and save" ToolTip="Save this draft and synchronize with Reader if it is running." Command="{Binding ApplyChangesCommand}" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" />
-                    <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Profiles.Options}"
+                    <ComboBox Style="{StaticResource GesturePicker}" ItemsSource="{Binding Profiles.Options}"
                               DisplayMemberPath="Label" SelectedValuePath="Id"
                               SelectedValue="{Binding Profiles.SelectedId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"
                               AutomationProperties.Name="Gesture editing profile" />
@@ -79,7 +88,7 @@
                     <controls:TouchpadPreview DataContext="{Binding Preview}" MaxWidth="378" />
                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
                         <TextBlock Text="Selected zone" Style="{StaticResource BodySecondary}" />
-                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Preview.Zones}"
+                        <ComboBox Style="{StaticResource GesturePicker}" ItemsSource="{Binding Preview.Zones}"
                                   DisplayMemberPath="ToolTip" SelectedItem="{Binding Preview.SelectedZone, Mode=TwoWay}"
                                   AutomationProperties.Name="Selected touchpad zone" Margin="0,4,0,8" />
                         <StackPanel DataContext="{Binding Preview.SelectedZone}">
@@ -103,12 +112,12 @@
                 <ColumnDefinition Width="12" />
                 <ColumnDefinition Width="3*" />
             </Grid.ColumnDefinitions>
-            <Border Style="{StaticResource Card}" Padding="12" VerticalAlignment="Top">
+            <Border Style="{StaticResource Card}" Padding="16" VerticalAlignment="Top">
                 <StackPanel>
                     <TextBlock Text="Gestures" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
 
                     <ListBox ItemsSource="{Binding VisibleBindings}" SelectedItem="{Binding SelectedBinding, Mode=TwoWay}"
-                             ItemContainerStyle="{StaticResource SidebarItem}" BorderThickness="0" Background="Transparent"
+                             ItemContainerStyle="{StaticResource InsetListRow}" BorderThickness="0" Background="Transparent"
                              AutomationProperties.Name="Gestures in selected zone" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
@@ -127,16 +136,17 @@
                 </StackPanel>
             </Border>
 
-            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14" VerticalAlignment="Top"
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="20" VerticalAlignment="Top"
                     DataContext="{Binding SelectedBinding}">
                 <StackPanel>
-                    <TextBlock Text="{Binding Label}" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Action" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" Margin="0,8,0,0" />
                     <TextBlock Text="{Binding Behavior}" Style="{StaticResource BodySecondary}" Margin="0,4,0,10" />
                     <StackPanel IsEnabled="{Binding IsCompatible}">
-                        <TextBlock Text="Action" Style="{StaticResource BodySecondary}" />
-                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding Choices}" DisplayMemberPath="Name"
+                        <TextBlock Text="Assignment" Style="{StaticResource BodySecondary}" />
+                        <ComboBox Style="{StaticResource GesturePicker}" ItemsSource="{Binding Choices}" DisplayMemberPath="Name"
                                   SelectedItem="{Binding Action, Mode=TwoWay}" AutomationProperties.Name="Action" Margin="0,4,0,6" />
-                        <TextBlock Text="{Binding RowStatus}" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding RowStatus}" Style="{StaticResource BodySecondary}" />
                         <WrapPanel Visibility="{Binding HasAction, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,8">
                             <CheckBox Style="{StaticResource DarkCheckBox}" Content="Enable assignment" IsChecked="{Binding Enabled}" Margin="0,0,12,6" />
                         </WrapPanel>
@@ -147,17 +157,17 @@
                         <StackPanel Visibility="{Binding ShowClipboard, Converter={StaticResource VisibleWhen}}" Margin="0,8">
                             <TextBlock Text="Selection direction" Style="{StaticResource BodySecondary}" />
                             <ComboBox ItemsSource="{Binding HistoryChoices}" DisplayMemberPath="Label"
-                                      SelectedItem="{Binding HistoryDirection, Mode=TwoWay}" Style="{StaticResource DarkDropDown}"
+                                      SelectedItem="{Binding HistoryDirection, Mode=TwoWay}" Style="{StaticResource GesturePicker}"
                                       AutomationProperties.Name="Clipboard selection direction" Margin="0,4,0,8" />
                             <TextBlock Text="{Binding ClipboardNote}" Style="{StaticResource BodySecondary}"/>
-                            <TextBlock Text="Items per swipe (default 12)" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                            <TextBlock Text="Items per swipe (default 12)" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                             <TextBox Text="{Binding ClipboardSpeed, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Clipboard speed" Style="{StaticResource DarkTextInput}" Padding="6"/>
                         </StackPanel>
                         <StackPanel Visibility="{Binding ShowLevelSettings, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
                             <StackPanel Visibility="{Binding ShowOperation, Converter={StaticResource VisibleWhen}}">
                                 <TextBlock Text="Operation" Style="{StaticResource BodySecondary}" />
                                 <ComboBox ItemsSource="{Binding Operations}" SelectedItem="{Binding Operation, Mode=TwoWay}"
-                                          AutomationProperties.Name="Slide operation" Style="{StaticResource DarkDropDown}" Margin="0,4,0,8" />
+                                          AutomationProperties.Name="Slide operation" Style="{StaticResource GesturePicker}" Margin="0,4,0,8" />
                             </StackPanel>
                             <Expander Style="{StaticResource DarkExpander}" Header="Advanced controls" Margin="0,6"><StackPanel>
                         <TextBlock Text="Sensitivity" Style="{StaticResource BodySecondary}" />
@@ -179,7 +189,7 @@
                             </UniformGrid>
                             <TextBlock Text="Enter whole percentages from 0 to 100. Blank limits use the full range." Style="{StaticResource BodySecondary}" Margin="0,0,0,8" />
                             <TextBlock Text="Cursor lock" Style="{StaticResource BodySecondary}" />
-                            <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding CursorChoices}" DisplayMemberPath="Label" SelectedItem="{Binding Cursor}"
+                            <ComboBox Style="{StaticResource GesturePicker}" ItemsSource="{Binding CursorChoices}" DisplayMemberPath="Label" SelectedItem="{Binding Cursor}"
                                       AutomationProperties.Name="Cursor lock override" Margin="0,4,0,4" />
                             <TextBlock Text="{Binding CursorNote}" Style="{StaticResource BodySecondary}" Margin="0,0,0,10" />
                             <Expander Style="{StaticResource DarkExpander}" Header="On-screen feedback">
@@ -192,10 +202,10 @@
                                         <TextBox Text="{Binding FeedbackDuration, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}"
                                                  AutomationProperties.Name="Feedback duration" />
                                         <TextBlock Text="Position" Style="{StaticResource BodySecondary}" />
-                                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding FeedbackPositions}" SelectedItem="{Binding FeedbackPosition}"
+                                        <ComboBox Style="{StaticResource GesturePicker}" ItemsSource="{Binding FeedbackPositions}" SelectedItem="{Binding FeedbackPosition}"
                                                   AutomationProperties.Name="Feedback position" Margin="0,3,0,8" />
                                         <TextBlock Text="Theme" Style="{StaticResource BodySecondary}" />
-                                        <ComboBox Style="{StaticResource DarkDropDown}" ItemsSource="{Binding FeedbackThemes}" SelectedItem="{Binding FeedbackTheme}"
+                                        <ComboBox Style="{StaticResource GesturePicker}" ItemsSource="{Binding FeedbackThemes}" SelectedItem="{Binding FeedbackTheme}"
                                                   AutomationProperties.Name="Feedback theme" Margin="0,3,0,8" />
                                         <UniformGrid Columns="2">
                                             <StackPanel>

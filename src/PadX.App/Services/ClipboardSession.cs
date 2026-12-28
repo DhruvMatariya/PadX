@@ -4,12 +4,15 @@ namespace PadX.App.Services;
 
 /// <summary>Only commands, signed travel and acknowledgements cross the child process boundary.</summary>
 internal sealed class ClipboardSession(IUiDispatcher dispatcher, IHistorySource source,
-    Action<ClipboardSelection> render, Action hide, Action<HistoryResult> notice)
+    Action<ClipboardSelection> render, Action hide, Action<HistoryResult> notice,
+    Action<IReadOnlyList<HistoryEntry>, int>? copied = null)
 {
+    private bool retained;
+
     public async Task RunAsync(Stream pipe, CancellationToken token)
     {
         try { await ExchangeAsync(pipe, token); }
-        finally { await dispatcher.InvokeAsync(hide, CancellationToken.None); }
+        finally { if (!retained) await dispatcher.InvokeAsync(hide, CancellationToken.None); }
     }
 
     private async Task ExchangeAsync(Stream pipe, CancellationToken token)
@@ -51,8 +54,14 @@ internal sealed class ClipboardSession(IUiDispatcher dispatcher, IHistorySource 
             {
                 token.ThrowIfCancellationRequested();
                 var before = selection.Index;
+                var entries = selection.Entries;
                 status = selection.Move(offset, commit);
-                if (commit)
+                if (commit && status == HistoryResult.Ready && copied != null)
+                {
+                    copied(entries, selection.Index);
+                    retained = true;
+                }
+                else if (commit)
                     hide();
                 else if (selection.Index != before)
                     render(selection);

@@ -439,6 +439,7 @@ public sealed class LiveConfigurationTests
         var discovery = new Discovery();
         using var page = new ApplicationProfilesViewModel(fixture.Manager, new InlineDispatcher(), new Approve(),
             fixture.Application, fixture.Controls, discovery);
+        Assert.False(page.ShowProfileStatus);
         page.CreateProfileCommand.Execute(null);
         Assert.Contains("failed", page.DiscoveryError);
         await page.RefreshApplicationsCommand.ExecuteAsync(null);
@@ -449,10 +450,15 @@ public sealed class LiveConfigurationTests
         Assert.False(page.AssignApplicationCommand.CanExecute(null));
         page.Search = "code.EXE";
         page.SelectedApplication = Assert.Single(page.Results);
+        var selectedIcon = page.SelectedApplication.Icon;
         page.AssignApplicationCommand.Execute(null);
+        Assert.Same(selectedIcon, Assert.Single(page.AssignedApps).Icon);
         page.BrowseApplicationCommand.Execute(null);
+        Assert.NotNull(page.AssignedApps.Last().Icon);
         Assert.Equal(new[] { "Code.exe", "notes.exe" }, page.Rules.Select(rule => rule.ProcessName));
+        Assert.True(page.ShowProfileStatus);
         await page.ApplyChangesCommand.ExecuteAsync(null);
+        Assert.False(page.ShowProfileStatus);
         page.CreateProfileCommand.Execute(null);
         page.BrowseApplicationCommand.Execute(null);
         Assert.Empty(page.Rules);
@@ -471,10 +477,10 @@ public sealed class LiveConfigurationTests
             if (++attempts == 1)
                 throw new IOException("Unavailable");
             return Task.FromResult<IReadOnlyList<DiscoveredApplication>>(
-                [new("Visual Studio Code", "Code.exe", "Code.exe", "Start Menu", null)]);
+                [new("Visual Studio Code", "Code.exe", "Code.exe", "Start Menu", new object())]);
         }
 
-        public DiscoveredApplication Browse() => new("Notes", "notes.exe", "notes.exe", "Browse", null);
+        public DiscoveredApplication Browse() => new("Notes", "notes.exe", "notes.exe", "Browse", new object());
     }
 
     [Fact]
@@ -631,7 +637,7 @@ public sealed class LiveConfigurationTests
         using var dashboard = new DashboardViewModel(fixture.Manager, dispatcher);
         using var settings = new SettingsViewModel(fixture.Manager, dispatcher, fixture.Confirmation);
         settings.ClipboardHistory = true;
-        await settings.ApplySettingsCommand.ExecuteAsync(null);
+        await settings.FlushAsync();
         Assert.True(fixture.Manager.GetCurrent().Global.ClipboardHistoryEnabled);
         var queued = new QueuedDispatcher();
         using var editor = new GesturesViewModel(fixture.Manager, queued, fixture.Confirmation,

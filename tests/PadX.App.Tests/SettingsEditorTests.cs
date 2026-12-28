@@ -10,6 +10,51 @@ namespace PadX.App.Tests;
 public sealed class SettingsEditorTests
 {
     [Fact]
+    public async Task AutoSaveKeepsInvalidInputAndSavesValidChanges()
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        var original = fixture.Manager.GetCurrent().Global;
+        editor.Brightness = "invalid";
+        editor.StartMinimized = !original.StartMinimized;
+        editor.ScreenshotSound = true;
+        await editor.AutoSave;
+        var saved = (await RuntimeConfiguration.LoadAsync(fixture.Service)).Configuration.Global;
+        Assert.Equal(original with { ScreenshotSoundEnabled = true, StartMinimized = !original.StartMinimized }, saved);
+        Assert.Equal("invalid", editor.Brightness);
+        Assert.True(editor.IsDirty);
+        Assert.NotEmpty(editor.Errors);
+        editor.ResetDraftCommand.Execute(null);
+        Assert.True(editor.ScreenshotSound);
+        Assert.False(editor.IsDirty);
+    }
+
+    [Fact]
+    public async Task RapidChangesRetainLatestValuesAndChosenWidget()
+    {
+        await using var fixture = new Fixture();
+        var editor = fixture.Editor;
+        editor.ScreenshotSound = true;
+        var first = editor.FlushAsync();
+        editor.ScreenshotSound = false;
+        var second = editor.FlushAsync();
+        editor.StartMinimized = true;
+        var third = editor.FlushAsync();
+        editor.ActiveWidgetLayout = WidgetLayout.Brick;
+        editor.WidgetInTray = true;
+        var fourth = editor.FlushAsync();
+        editor.WidgetAction = DefaultSlideConfiguration.Brightness;
+        await Task.WhenAll(first, second, third, fourth);
+
+        var saved = (await RuntimeConfiguration.LoadAsync(fixture.Service)).Configuration.Global;
+        Assert.False(saved.ScreenshotSoundEnabled);
+        Assert.True(saved.StartMinimized);
+        Assert.Equal(new WidgetDesign { InTray = true, Layout = WidgetLayout.Brick }, saved.Feedback.VolumeWidget);
+        Assert.Null(saved.Feedback.BrightnessWidget);
+        Assert.False(editor.IsDirty);
+    }
+
+    [Fact]
     public async Task GlobalApplySaveAndReaderLoadRetainProfilesAndOverrideDefaults()
     {
         await using var fixture = new Fixture();
@@ -23,13 +68,15 @@ public sealed class SettingsEditorTests
         editor.Duration = "1500";
         editor.CursorLock = false;
         editor.PauseFullscreen = false;
+        Assert.False(editor.ScreenshotSound);
+        editor.ScreenshotSound = true;
         editor.Practice = true;
         editor.StartReader = false;
         editor.StartMinimized = true;
         Assert.True(editor.IsDirty);
         Assert.Same(original, fixture.Manager.GetCurrent());
 
-        await editor.ApplySettingsCommand.ExecuteAsync(null);
+        await editor.FlushAsync();
         Assert.False(editor.IsDirty);
         Assert.Equal(ConfigurationStatus.Success, (await fixture.Service.LoadAsync()).Status);
         editor.Volume = "50"; // Later draft changes must not enter the persisted revision.
@@ -43,6 +90,7 @@ public sealed class SettingsEditorTests
         Assert.False(actual.Global.Feedback.Enabled);
         Assert.False(actual.Global.CursorLock.Enabled);
         Assert.False(actual.Global.PauseInFullscreen);
+        Assert.True(actual.Global.ScreenshotSoundEnabled);
         Assert.True(actual.Global.StartInPracticeMode);
         Assert.True(actual.Global.DisableReaderAutoStart);
         Assert.True(actual.Global.StartMinimized);
@@ -92,7 +140,7 @@ public sealed class SettingsEditorTests
         Assert.Equal(SettingsViewModel.SliderMaximum, editor.VolumeSlider);
         Assert.Equal("2400", editor.Volume);
         editor.FeedbackTheme = theme;
-        await editor.ApplySettingsCommand.ExecuteAsync(null);
+        await editor.FlushAsync();
 
         var saved = (await fixture.Service.LoadAsync()).Configuration!;
         Assert.Equal(theme, saved.Global.Feedback.Theme);
@@ -117,16 +165,16 @@ public sealed class SettingsEditorTests
         Assert.Equal(WidgetEffect.None, editor.ActiveEffect);
         editor.ActiveEffect = WidgetEffect.Radium;
         editor.EffectStrength = 101;
-        Assert.False(editor.ApplySettingsCommand.CanExecute(null));
+        Assert.NotEmpty(editor.Errors);
         editor.EffectStrength = 32;
         editor.ActiveWidgetLayout = WidgetLayout.Dial;
         editor.ActiveWidgetPalette = WidgetPalette.Ember;
         editor.WidgetInTray = true;
         editor.WidgetAccent = "#bad";
-        Assert.False(editor.ApplySettingsCommand.CanExecute(null));
+        Assert.NotEmpty(editor.Errors);
         editor.WidgetAccent = "";
 
-        await editor.ApplySettingsCommand.ExecuteAsync(null);
+        await editor.AutoSave;
         var saved = (await RuntimeConfiguration.LoadAsync(fixture.Service)).Configuration.Global.Feedback;
         Assert.Equal(new WidgetDesign
         {
@@ -141,7 +189,7 @@ public sealed class SettingsEditorTests
     }
 
     [Fact]
-    public async Task ValidationResetAndFactoryRestoreDoNotWriteTheStore()
+    public async Task InvalidEditsAreDiscardedAndConfirmedDefaultsAutoSave()
     {
         await using var fixture = new Fixture();
         var editor = fixture.Editor;
@@ -149,7 +197,7 @@ public sealed class SettingsEditorTests
         editor.Duration = "0";
         Assert.True(editor.IsDirty);
         Assert.NotEmpty(editor.Errors);
-        Assert.False(editor.ApplySettingsCommand.CanExecute(null));
+        Assert.NotEmpty(editor.Errors);
 
         fixture.Confirm.Accept = false;
         editor.ResetDraftCommand.Execute(null);
@@ -160,12 +208,13 @@ public sealed class SettingsEditorTests
         Assert.Empty(editor.Errors);
 
         editor.Volume = "640";
-        await editor.ApplySettingsCommand.ExecuteAsync(null);
+        await editor.FlushAsync();
         editor.RestoreDefaultsCommand.Execute(null);
-        Assert.True(editor.IsDirty);
+        await editor.AutoSave;
+        Assert.False(editor.IsDirty);
         Assert.Empty(editor.Volume);
-        Assert.Equal(640, fixture.Manager.GetCurrent().Global.Sensitivity.Volume);
-        Assert.Equal(640, (await fixture.Service.LoadAsync()).Configuration?.Global.Sensitivity.Volume);
+        Assert.Null(fixture.Manager.GetCurrent().Global.Sensitivity.Volume);
+        Assert.Null((await fixture.Service.LoadAsync()).Configuration?.Global.Sensitivity.Volume);
     }
 
     [Fact]
@@ -176,10 +225,10 @@ public sealed class SettingsEditorTests
         editor.Volume = "650";
         var current = fixture.Manager.GetCurrent();
         fixture.Manager.Apply(current with { Global = current.Global with { StartMinimized = true } });
-        await editor.ApplySettingsCommand.ExecuteAsync(null);
+        await editor.FlushAsync();
         fixture.Dispatcher.Drain();
         Assert.Equal("650", editor.Volume);
-        Assert.False(editor.ApplySettingsCommand.CanExecute(null));
+        Assert.False(editor.CanEdit);
         editor.ResetDraftCommand.Execute(null);
         Assert.True(editor.StartMinimized);
         Assert.Empty(editor.Volume);

@@ -18,18 +18,26 @@ public sealed class ClipboardSelectionTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ReaderPipeCarriesOnlyStatusAndClosesOnDisconnectOrCommit(bool commit)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task ReaderPipeRetainsReviewOnlyAfterSuccessfulCommit(bool commit, bool review)
     {
         var source = new History { Entries = [new("sensitive text", true, new object()), new("other text", true, new object())] };
         ClipboardSelection? displayed = null;
         var visible = false;
+        int? reviewed = null;
+        void Review(IReadOnlyList<HistoryEntry> entries, int index)
+        {
+            Assert.Same(source.Entries[index].Native, source.Selected);
+            reviewed = index;
+        }
         var session = new ClipboardSession(new Immediate(), source, selection =>
         {
             displayed = selection;
             visible = true;
-        }, () => visible = false, _ => throw new InvalidOperationException());
+        }, () => visible = false, _ => throw new InvalidOperationException(), review ? Review : null);
         var name = $"padx-{Guid.NewGuid():N}";
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
@@ -56,7 +64,8 @@ public sealed class ClipboardSelectionTests
             }
         }
         await running.WaitAsync(timeout.Token);
-        Assert.False(visible);
+        Assert.Equal(commit && review, visible);
+        Assert.Equal(commit && review ? 0 : (int?)null, reviewed);
         Assert.Empty(displayed!.Entries);
         Assert.Same(commit ? source.Entries[0].Native : null, source.Selected);
     }
@@ -76,6 +85,33 @@ public sealed class ClipboardSelectionTests
                 Selected = item;
             return WriteStatus;
         }
+    }
+
+    [Fact]
+    public void CleanupKeepsRecentItemsAndDeletesOnlyExpiredWindowsHandles()
+    {
+        var now = DateTimeOffset.UtcNow;
+        HistoryRecord[] items = [new("old", now.AddDays(-2)), new("boundary", now.AddHours(-24)),
+            new("new", now.AddHours(-24).AddTicks(1)), new("future", now.AddHours(1))];
+        var calls = new List<object>();
+        int count = ClipboardRetention.Remove(items, item =>
+        {
+            calls.Add(item);
+            return !item.Equals("old");
+        }, now);
+        Assert.Equal(1, count);
+        Assert.Equal(new object[] { "old", "boundary" }, calls);
+    }
+
+    [Fact]
+    public void ManualDeletionUsesOnlyTheReviewedSnapshot()
+    {
+        var now = DateTimeOffset.UtcNow;
+        HistoryRecord[] items = [new("one", now), new("two", now)];
+        var deleted = new List<object>();
+        Assert.Equal(1, ClipboardRetention.Remove([items[1]], item => { deleted.Add(item); return true; }));
+        Assert.Equal("two", Assert.Single(deleted));
+        Assert.Equal(2, ClipboardRetention.Remove(items, _ => true));
     }
 
     [Fact]
@@ -121,9 +157,22 @@ public sealed class ClipboardSelectionTests
     }
 
     [Fact]
+    public async Task ImageSelectionCommitsTheOriginalWindowsItemOnlyOnLift()
+    {
+        var image = new object();
+        var source = new History { Entries = [new("Image", false, image) { IsImage = true }] };
+        using var selection = new ClipboardSelection(source);
+        Assert.Equal(HistoryResult.Ready, await selection.OpenAsync(default));
+        Assert.Equal(HistoryResult.Ready, selection.Move(0, false));
+        Assert.Null(source.Selected);
+        Assert.Equal(HistoryResult.Ready, selection.Move(0, true));
+        Assert.Same(image, source.Selected);
+    }
+
+    [Fact]
     public async Task DisconnectUnsupportedAndDeletedItemsNeverReplaceTheClipboard()
     {
-        var source = new History { Entries = [new("Image", false, new object()), new("Text", true, new object())] };
+        var source = new History { Entries = [new("Files", false, new object()), new("Text", true, new object())] };
         using var disconnected = new ClipboardSelection(source);
         await disconnected.OpenAsync(default);
         disconnected.Move(1, false);

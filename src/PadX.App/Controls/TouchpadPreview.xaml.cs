@@ -202,9 +202,7 @@ public partial class TouchpadPreview : UserControl
 
     private void AddHandle(ZoneEdges edges, Cursor cursor)
     {
-        var glyph = new Border { Width = 9, Height = 9, CornerRadius = new(5), BorderThickness = new(1) };
-        glyph.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
-        glyph.SetResourceReference(Border.BorderBrushProperty, "TouchpadSurfaceBrush");
+        var glyph = new Border { Width = 8, Height = 8, CornerRadius = new(4), Background = Brushes.White };
         Handles.Children.Add(new Border
         {
             Width = HandleSize, Height = HandleSize, Background = Brushes.Transparent, Child = glyph,

@@ -3,6 +3,57 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:PadX.App.Controls">
     <UserControl.Resources>
+        <Thickness x:Key="ZoneSelectionThickness">1.5</Thickness>
+        <SolidColorBrush x:Key="TouchpadSurfaceBrush" Color="#2E2E32" />
+        <SolidColorBrush x:Key="ZoneBlueBrush" Color="#7069768F" />
+        <SolidColorBrush x:Key="ZoneTealBrush" Color="#706B8073" />
+        <SolidColorBrush x:Key="ZoneVioletBrush" Color="#707E708C" />
+        <Style x:Key="ToolbarButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
+            <Setter Property="Background" Value="{StaticResource GlassPanelBrush}" />
+        </Style>
+        <Style x:Key="PropertyRow" TargetType="Border">
+            <Setter Property="BorderBrush" Value="#0FFFFFFF" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="0,9" />
+        </Style>
+        <Style x:Key="PropertyDisclosure" TargetType="Expander">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel>
+                            <ToggleButton Style="{StaticResource DarkExpanderToggle}"
+                                          Background="{StaticResource GlassPanelBrush}" BorderBrush="Transparent"
+                                          HorizontalContentAlignment="Stretch" Padding="0,9"
+                                          AutomationProperties.Name="{TemplateBinding Header}"
+                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource BodySecondary}">
+                                                <Setter Property="Text" Value="&#xE76C;" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsExpanded, RelativeSource={RelativeSource AncestorType=Expander}}" Value="True">
+                                                        <Setter Property="Text" Value="&#xE70D;" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <ContentPresenter Content="{TemplateBinding Header}" />
+                                </DockPanel>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="PropertyDetails" Visibility="Collapsed" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="PropertyDetails" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
         <Style x:Key="EditField" TargetType="TextBox" BasedOn="{StaticResource DarkTextInput}">
             <Setter Property="Background" Value="{StaticResource WindowBrush}" />
@@ -10,7 +61,7 @@
             <Setter Property="BorderBrush" Value="{StaticResource ZoneOutlineBrush}" />
             <Setter Property="Padding" Value="8,6" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Margin" Value="0,3,12,8" />
+            <Setter Property="Margin" Value="0" />
         </Style>
     </UserControl.Resources>
 
@@ -30,7 +81,7 @@
                               AutomationProperties.Name="Zone editing profile" />
                 </DockPanel>
                 <WrapPanel Margin="0,8,0,0">
-                    <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource SaveStatus}" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding DraftStatus}" Style="{StaticResource BodySecondary}" Margin="0,0,14,0" />
                     <TextBlock Text="{Binding Reader.SyncStatus}" Style="{StaticResource BodySecondary}" />
                 </WrapPanel>
                 <TextBlock Text="{Binding Message}" AutomationProperties.LiveSetting="Polite">
@@ -59,10 +110,10 @@
         </Border>
 
         <WrapPanel Margin="0,0,0,6">
-            <Button Margin="0,0,8,8" Content="+  Add zone" ToolTip="Create a touchpad region in this profile’s draft." Command="{Binding AddZoneCommand}" Style="{StaticResource DarkButton}" />
-            <Button Margin="0,0,8,8" Content="Delete zone" ToolTip="Remove the selected zone from this profile’s draft." Command="{Binding DeleteZoneCommand}" Style="{StaticResource DestructiveButton}" />
+            <Button Margin="0,0,8,8" Content="+ Add zone" ToolTip="Create a touchpad region in this profile’s draft." Command="{Binding AddZoneCommand}" Style="{StaticResource ToolbarButton}" />
+            <Button Margin="0,0,8,8" Content="Delete zone" ToolTip="Remove the selected zone from this profile’s draft." Command="{Binding DeleteZoneCommand}" Style="{StaticResource ToolbarButton}" />
             <Button Margin="0,0,8,8" Content="Restore default zones" ToolTip="Load the built-in zones into this profile’s draft for review." Command="{Binding RestoreDefaultZonesCommand}"
-                    Style="{StaticResource DestructiveButton}" />
+                    Style="{StaticResource ToolbarButton}" />
 
         </WrapPanel>
 
@@ -156,36 +207,56 @@
                             </Style>
                         </StackPanel.Style>
                         <StackPanel DataContext="{Binding SelectedZone}">
-                            <TextBlock Text="Name" Style="{StaticResource BodySecondary}" />
-                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
-                                     AutomationProperties.Name="Zone name" />
-                            <CheckBox Style="{StaticResource DarkCheckBox}" Content="Enabled" IsChecked="{Binding Enabled}"
-                                      Margin="0,0,0,10" />
-                            <Expander Style="{StaticResource DarkExpander}" Header="Precise position">
-                            <StackPanel>
-                            <UniformGrid Columns="2" Margin="0,5,0,0">
+                            <Border Style="{StaticResource PropertyRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Name" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                             Style="{StaticResource EditField}" AutomationProperties.Name="Zone name" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource PropertyRow}">
+                                <ToggleButton Style="{StaticResource SettingsSwitch}" Content="Enabled" IsChecked="{Binding Enabled}" />
+                            </Border>
+                            <Expander Style="{StaticResource PropertyDisclosure}" Header="Precise position">
                                 <StackPanel>
-                                    <TextBlock Text="X" Style="{StaticResource BodySecondary}" />
-                                    <TextBox Text="{Binding X, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
-                                             AutomationProperties.Name="X position" />
+                                    <Border Style="{StaticResource PropertyRow}">
+                                        <DockPanel>
+                                            <TextBox DockPanel.Dock="Right" Width="92"
+                                                     Text="{Binding X, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource EditField}" AutomationProperties.Name="X position" />
+                                            <TextBlock Text="X" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource PropertyRow}">
+                                        <DockPanel>
+                                            <TextBox DockPanel.Dock="Right" Width="92"
+                                                     Text="{Binding Y, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource EditField}" AutomationProperties.Name="Y position" />
+                                            <TextBlock Text="Y" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource PropertyRow}">
+                                        <DockPanel>
+                                            <TextBox DockPanel.Dock="Right" Width="92"
+                                                     Text="{Binding Width, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource EditField}" AutomationProperties.Name="Zone width" />
+                                            <TextBlock Text="Width" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource PropertyRow}">
+                                        <DockPanel>
+                                            <TextBox DockPanel.Dock="Right" Width="92"
+                                                     Text="{Binding Height, UpdateSourceTrigger=PropertyChanged}"
+                                                     Style="{StaticResource EditField}" AutomationProperties.Name="Zone height" />
+                                            <TextBlock Text="Height" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Border>
                                 </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Text="Y" Style="{StaticResource BodySecondary}" />
-                                    <TextBox Text="{Binding Y, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
-                                             AutomationProperties.Name="Y position" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Text="Width" Style="{StaticResource BodySecondary}" />
-                                    <TextBox Text="{Binding Width, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
-                                             AutomationProperties.Name="Zone width" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Text="Height" Style="{StaticResource BodySecondary}" />
-                                    <TextBox Text="{Binding Height, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditField}"
-                                             AutomationProperties.Name="Zone height" />
-                                </StackPanel>
-                            </UniformGrid>
-                            </StackPanel></Expander>
+                            </Expander>
                             <TextBlock Text="{Binding GeometryError}" Style="{StaticResource BodySecondary}"
                                        Foreground="{StaticResource WarningBrush}" />
                         </StackPanel>

@@ -4,7 +4,49 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PadX" Icon="/PadX.App;component/Resources/PadX.ico" Width="1080" Height="720" MinWidth="850" MinHeight="560"
         WindowStartupLocation="CenterScreen" Background="{StaticResource WindowBrush}"
-        FontFamily="{StaticResource InterfaceFont}" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+        FontFamily="{StaticResource InterfaceFont}" FontSize="14" Typography.NumeralAlignment="Tabular" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <DrawingImage x:Key="PadXMark">
+            <DrawingImage.Drawing>
+                <GeometryDrawing Brush="{StaticResource TextBrush}"
+                                 Geometry="M0,0 H17 L30.5,21 L44,0 H61 L39,32.5 L61,65 H44 L30.5,44 L17,65 H0 L22,32.5 Z" />
+            </DrawingImage.Drawing>
+        </DrawingImage>
+        <Style x:Key="ShellSidebarItem" TargetType="ListBoxItem">
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="MinHeight" Value="38" />
+            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Pill" Background="Transparent" CornerRadius="10"
+                                BorderBrush="Transparent" BorderThickness="1"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="#0DFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="#1AFFFFFF" />
+                                <Setter Property="Foreground" Value="White" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Pill" Property="BorderBrush" Value="#66FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Pill" Property="Opacity" Value=".58" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid Background="{StaticResource WorkspaceBrush}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="216" />
@@ -16,32 +58,37 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{StaticResource WorkspaceLightBrush}" IsHitTestVisible="False" />
-        <Border Grid.RowSpan="2" Grid.ColumnSpan="2" Background="{StaticResource WorkspaceWarmBrush}" IsHitTestVisible="False" />
 
-        <Border Grid.RowSpan="2" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource GlassEdgeBrush}"
+        <Border Grid.RowSpan="2" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource SidebarDividerBrush}"
                 BorderThickness="0,0,1,0">
-            <DockPanel Margin="12,21,12,16">
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="10,0,0,21">
-                    <Image Source="/PadX.App;component/Resources/PadX.png" Width="38" Height="38"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock Text="PadX" FontFamily="{StaticResource DisplayFont}" FontSize="23" FontWeight="SemiBold"
+            <DockPanel Margin="12,22,12,16">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="10,0,0,17">
+                    <Image Source="{StaticResource PadXMark}" Width="20" Height="20" />
+                    <TextBlock Text="PadX" FontFamily="{StaticResource DisplayFont}" FontSize="21" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="11,0,0,0" />
                 </StackPanel>
-                <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource GlassEdgeBrush}" Margin="5,0,5,12" />
+                <StackPanel DockPanel.Dock="Bottom" Margin="10,12,10,0">
+                    <Border Height="1" Background="{StaticResource SidebarDividerBrush}" Margin="0,0,0,10" />
+                    <TextBlock Text="{Binding Source={x:Static views:MainWindow.AppVersion}, StringFormat=Version {0}}"
+                               Style="{StaticResource BodySecondary}" FontSize="12" />
+                    <TextBlock Text="{Binding Reader.Status.Label, StringFormat=Reader · {0}, FallbackValue=Reader · Unavailable}"
+                               Style="{StaticResource BodySecondary}" FontSize="12" Margin="0,3,0,0"
+                               AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
                 <ListBox x:Name="NavigationList" ItemsSource="{Binding Destinations}"
                          SelectedItem="{Binding Selected, Mode=TwoWay}"
-                         ItemContainerStyle="{StaticResource SidebarItem}"
+                         ItemContainerStyle="{StaticResource ShellSidebarItem}"
                          AutomationProperties.Name="PadX navigation"
                          Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="16"
-                                           Foreground="{StaticResource AccentBrush}" Width="27"
+                                <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Width="27"
                                            VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -61,39 +108,26 @@
         </ScrollViewer>
 
         <Border x:Name="TouchpadTestHint" Grid.Column="1" Grid.Row="1" Visibility="Collapsed"
-                Background="{StaticResource NavigationSelectionBrush}" BorderBrush="{StaticResource GlassEdgeBrush}"
+                Background="{StaticResource GlassPanelBrush}" BorderBrush="{StaticResource GlassEdgeBrush}"
                 BorderThickness="1" CornerRadius="10" Padding="16,9" Margin="30,0,30,10">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Style.Triggers>
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding IsVisible, RelativeSource={RelativeSource Self}}" Value="True" />
-                                <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
-                            </MultiDataTrigger.Conditions>
-                            <MultiDataTrigger.EnterActions>
-                                <BeginStoryboard Name="PulseTestHint">
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0.62"
-                                                         Duration="0:0:0.8" AutoReverse="True" RepeatBehavior="Forever" />
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </MultiDataTrigger.EnterActions>
-                            <MultiDataTrigger.ExitActions>
-                                <RemoveStoryboard BeginStoryboardName="PulseTestHint" />
-                            </MultiDataTrigger.ExitActions>
-                        </MultiDataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                <Border CornerRadius="4" Padding="6,1" Margin="0,0,9,0" Background="{StaticResource WindowBrush}">
+                <Border CornerRadius="4" Padding="6,1" Margin="0,0,9,0" Background="#353538">
                     <TextBlock Text="Esc" FontFamily="{StaticResource ReadoutFont}" FontSize="12" VerticalAlignment="Center" />
                 </Border>
                 <TextBlock Text="Press Esc to exit the touchpad test" Style="{StaticResource StatusText}"
-                           Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+                           Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" />
             </StackPanel>
         </Border>
         <views:CursorGlow x:Name="PointerLight" Grid.RowSpan="2" Grid.ColumnSpan="2" />
+        <Grid x:Name="Welcome" Grid.RowSpan="2" Grid.ColumnSpan="2" ClipToBounds="True" Background="{StaticResource WindowBrush}"
+              AutomationProperties.Name="Welcome to PadX" PreviewMouseDown="DismissWelcome">
+            <StackPanel x:Name="WelcomeTitle" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        TextOptions.TextFormattingMode="Ideal" Opacity="0">
+                <Image x:Name="WelcomeMark" Source="{StaticResource PadXMark}" Width="52" Height="52"
+                       RenderTransformOrigin=".5,.5" Panel.ZIndex="1" />
+                <TextBlock x:Name="WelcomeLabel" Text="Welcome to PadX" FontFamily="{StaticResource DisplayFont}" FontSize="24" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" Margin="0,16,0,0" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

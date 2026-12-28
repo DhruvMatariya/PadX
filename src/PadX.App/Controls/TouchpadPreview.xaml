@@ -9,7 +9,7 @@
         <local:ZoneLabelVisibilityConverter x:Key="ZoneLabelVisibility" />
         <Style x:Key="ZoneRegion" TargetType="ListBoxItem">
             <Setter Property="local:ZoneMapPanel.Geometry" Value="{Binding Geometry}" />
-            <Setter Property="Background" Value="{StaticResource ZoneBlueBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ZoneBlueBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource ZoneOutlineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="ToolTip" Value="{Binding ToolTip}" />
@@ -24,7 +24,7 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" ClipToBounds="True">
                             <Grid>
-                            <Border x:Name="Highlight" CornerRadius="{Binding CornerRadius, ElementName=Region}" Background="#20B1FCEB" Opacity="0" />
+                            <Border x:Name="Highlight" CornerRadius="{Binding CornerRadius, ElementName=Region}" Background="#14FFFFFF" Opacity="0" />
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                             </Grid>
@@ -49,12 +49,12 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Region" Property="BorderBrush" Value="{StaticResource TextBrush}" />
                             </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Region" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-                                <Setter TargetName="Region" Property="BorderThickness" Value="2" />
-                            </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Region" Property="BorderBrush" Value="{StaticResource TextBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Region" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                <Setter TargetName="Region" Property="BorderThickness" Value="{DynamicResource ZoneSelectionThickness}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -62,10 +62,10 @@
             </Setter>
             <Style.Triggers>
                 <Trigger Property="ItemsControl.AlternationIndex" Value="1">
-                    <Setter Property="Background" Value="{StaticResource ZoneTealBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource ZoneTealBrush}" />
                 </Trigger>
                 <Trigger Property="ItemsControl.AlternationIndex" Value="2">
-                    <Setter Property="Background" Value="{StaticResource ZoneVioletBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource ZoneVioletBrush}" />
                 </Trigger>
                 <DataTrigger Binding="{Binding Enabled}" Value="False">
                     <Setter Property="Background" Value="{StaticResource ZoneDisabledBrush}" />
@@ -78,24 +78,10 @@
     </UserControl.Resources>
 
     <Grid HorizontalAlignment="Center" UseLayoutRounding="False">
-        <Border Background="{StaticResource TouchpadSurfaceBrush}" CornerRadius="{StaticResource PadRadius}">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="13" ShadowDepth="3" Opacity=".22" />
-            </Border.Effect>
-        </Border>
-        <Border x:Name="PadMask" Background="{StaticResource TouchpadSurfaceBrush}" CornerRadius="{StaticResource PadRadius}" IsHitTestVisible="False" />
-
-        <Border CornerRadius="{StaticResource PadRadius}" IsHitTestVisible="False" Margin="3">
-            <Border.Background>
-                <DrawingBrush TileMode="Tile" Viewport="0,0,14,14" ViewportUnits="Absolute" Viewbox="0,0,14,14" ViewboxUnits="Absolute">
-                    <DrawingBrush.Drawing>
-                        <GeometryDrawing Brush="#38577F91">
-                            <GeometryDrawing.Geometry><EllipseGeometry Center="7,7" RadiusX="1" RadiusY="1" /></GeometryDrawing.Geometry>
-                        </GeometryDrawing>
-                    </DrawingBrush.Drawing>
-                </DrawingBrush>
-            </Border.Background>
-        </Border>
+        <Border Background="{DynamicResource TouchpadSurfaceBrush}" CornerRadius="{StaticResource PadRadius}" />
+        <Border x:Name="PadMask" Background="{DynamicResource TouchpadSurfaceBrush}" CornerRadius="{StaticResource PadRadius}" IsHitTestVisible="False" />
+        <Border Background="{StaticResource TouchpadDotGridBrush}" CornerRadius="{StaticResource PadRadius}"
+                IsHitTestVisible="False" />
         <ListBox x:Name="Map" ItemsSource="{Binding Zones}" SelectedItem="{Binding SelectedZone, Mode=TwoWay}"
                  AutomationProperties.Name="Touchpad zones" AlternationCount="3"
                  ItemContainerStyle="{StaticResource ZoneRegion}" ClipToBounds="True">
@@ -117,7 +103,7 @@
                     <Grid x:Name="LabelArea">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Viewbox MaxHeight="28" MaxWidth="28" StretchDirection="DownOnly">
-                            <Border Background="#6607101B" BorderBrush="#55D5F9FF" BorderThickness="1"
+                            <Border Background="#66000000" BorderBrush="#38FFFFFF" BorderThickness="1"
                                     CornerRadius="8" Width="27" Height="27">
                                 <TextBlock FontFamily="{StaticResource DisplayFont}" FontSize="14" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center">
