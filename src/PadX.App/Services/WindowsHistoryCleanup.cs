@@ -8,8 +8,7 @@ namespace PadX.App.Services;
 
 internal sealed class WindowsHistoryCleanup : IDisposable
 {
-    private readonly string preference = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PadX", "expire-clipboard-24h");
+    private readonly string preference = DesktopServices.LocalPreference("expire-clipboard-24h");
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMinutes(1) };
     private bool disposed;
     private bool busy;

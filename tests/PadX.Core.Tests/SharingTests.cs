@@ -53,7 +53,10 @@ public sealed class SharingTests : IAsyncDisposable
         Assert.False(File.Exists(files.PrimaryPath));
         Assert.DoesNotContain("Local description", await File.ReadAllTextAsync(Portable));
         manager.Apply(defaults);
-        var reopened = new PresetStore(Library, manager);
+        var upgraded = new PadXConfigurationManager(new(files, createOnMissing: true),
+            new(PadXConfiguration.CreateDefault(), runner));
+        Assert.Equal(ConfigurationStatus.Success, (await upgraded.ReloadAsync()).Status);
+        var reopened = new PresetStore(Library, upgraded);
         Assert.Equal(preset, Assert.Single((await reopened.ListAsync()).Items));
         var renamed = await reopened.RenameAsync(preset, "Writing");
         Assert.Equal(preset.Created, renamed.Created);

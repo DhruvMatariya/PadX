@@ -70,6 +70,39 @@ public sealed class ClipboardSelectionTests
         Assert.Same(commit ? source.Entries[0].Native : null, source.Selected);
     }
 
+    [Theory]
+    [InlineData("COMMIT NaN")]
+    [InlineData("COMMIT 1e999")]
+    [InlineData("COMMIT 1,000")]
+    [InlineData("COMMIT 1 extra")]
+    [InlineData("UNKNOWN 0")]
+    public async Task InvalidCommandCannotCommitOrReturnClipboardContent(string command)
+    {
+        var source = new History { Entries = [new("private clipboard sample", true, new object())] };
+        bool visible = false;
+        var session = new ClipboardSession(new Immediate(), source, _ => visible = true,
+            () => visible = false, _ => throw new InvalidOperationException());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var name = "padx-test-" + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var connected = server.WaitForConnectionAsync(timeout.Token);
+        using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(timeout.Token);
+        await connected;
+        var running = session.RunAsync(server, timeout.Token);
+        using var input = new StreamReader(client);
+        await client.WriteAsync("OPEN\n"u8.ToArray(), timeout.Token);
+        Assert.Equal("OK", await input.ReadLineAsync(timeout.Token));
+        Assert.True(visible);
+        await client.WriteAsync(System.Text.Encoding.UTF8.GetBytes(command + "\n"), timeout.Token);
+        await running.WaitAsync(timeout.Token);
+        server.Dispose();
+        Assert.Equal("", await input.ReadToEndAsync(timeout.Token));
+        Assert.False(visible);
+        Assert.Null(source.Selected);
+    }
+
     private sealed class History : IHistorySource
     {
         public HistoryResult ReadStatus = HistoryResult.Ready;

@@ -130,27 +130,31 @@ internal sealed class DiagnosticPublisher : IAsyncDisposable
         if (string.IsNullOrEmpty(name))
             return;
         var token = stop.Token;
-        bool warned = false;
-        while (!token.IsCancellationRequested)
+        int failures = 0;
+        while (!token.IsCancellationRequested && ++failures <= 8)
         {
-            try { await SendAsync(name, token); }
+            try { await SendAsync(name, token, () => failures = 0); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (Exception)
             {
-                if (!warned) history.Add("Touch diagnostics interrupted. Reconnecting.");
-                warned = true;
+                if (failures <= 1) history.Add("Touch diagnostics interrupted. Reconnecting.");
             }
             finally { engine.RequestPreview(false); }
             try { await Task.Delay(500, token); }
             catch (OperationCanceledException) { break; }
         }
+        if (!token.IsCancellationRequested)
+        {
+            try { Console.Error.WriteLine("Touch diagnostics offline after repeated connection failures. Restart Reader."); }
+            catch (IOException) { /* Desktop closed its error stream. */ }
+        }
     }
 
-    private async Task SendAsync(string name, CancellationToken token)
+    private async Task SendAsync(string name, CancellationToken token, Action received)
     {
-        using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        using var pipe = DesktopPeer.Create(name);
         await pipe.ConnectAsync(5000, token);
+        DesktopPeer.Verify(pipe);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         var activePeriod = TimeSpan.FromMilliseconds(33);
         var hiddenPeriod = TimeSpan.FromMilliseconds(500);
@@ -173,6 +177,8 @@ internal sealed class DiagnosticPublisher : IAsyncDisposable
             await pipe.WriteAsync(line, timeout.Token);
             if (await pipe.ReadAsync(reply, timeout.Token) == 0)
                 break;
+            if (reply[0] > 2) throw new InvalidDataException("Invalid diagnostic acknowledgement.");
+            received();
             metrics?.Reply(Stopwatch.GetTimestamp() - start);
             engine.RequestPreview(reply[0] == 1);
             // Keep the diagnostic connection alive at low cost while the shell is hidden.

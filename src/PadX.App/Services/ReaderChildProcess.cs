@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using PadX.Core;
 using PadX.Core.Configuration;
 
 namespace PadX.App.Services;
 
 internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IReaderConfigurationChannel, IReaderPauseChannel
 {
+    private readonly ReaderPeer peer = new();
     private readonly Process process;
     private readonly IDisposable? touchPipe;
     private readonly IDisposable? clipboard;
@@ -27,6 +29,8 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
     public ReaderChildProcess(string executable, ReaderDiagnosticBuffer diagnostics, TouchMonitor? monitor = null, bool paused = false)
     {
         this.diagnostics = diagnostics;
+        VerifyBundle(AppContext.BaseDirectory, executable);
+        VerifyReaderAssembly(Path.ChangeExtension(executable, ".dll"));
         var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = Path.GetDirectoryName(executable)!,
@@ -39,27 +43,70 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
         start.ArgumentList.Add("desktop-control-v1");
         if (paused)
             start.ArgumentList.Add("--paused");
-        try { touchPipe = monitor?.Attach(start); }
+        using var desktop = Process.GetCurrentProcess();
+        start.Environment["PADX_DESKTOP_PID"] = desktop.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        start.Environment["PADX_DESKTOP_CREATED"] = desktop.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        start.Environment.Remove("PADX_TOUCH_PIPE");
+        start.Environment.Remove("PADX_CLIPBOARD_PIPE");
+        try { touchPipe = monitor?.Attach(start, peer.AcceptAsync); }
         catch (Exception error) { diagnostics.Append("desktop", "Touch diagnostics unavailable. " + error.Message); }
+        try
+        {
 #if WINDOWS
-        clipboard = new WindowsClipboardHost(start);
+            clipboard = new WindowsClipboardHost(start, peer);
 #else
-        clipboard = null;
+            clipboard = null;
 #endif
-        try { process = Process.Start(start) ?? throw new InvalidOperationException("Could not launch PadX Reader."); }
-        catch { clipboard?.Dispose(); touchPipe?.Dispose(); throw; }
+            process = Process.Start(start) ?? throw new InvalidOperationException("Could not launch PadX Reader.");
+            peer.Bind(process);
+        }
+        catch (Exception error)
+        {
+            peer.Revoke();
+            clipboard?.Dispose();
+            touchPipe?.Dispose();
+            throw new InvalidOperationException("Reader launch failed. Check permissions and extract the complete PadX bundle again.", error);
+        }
         diagnostics.Append("desktop", $"Started Reader PID {process.Id}.");
         Exit = ObserveAsync();
+    }
+
+    internal static void VerifyBundle(string root, string executable)
+    {
+        var folder = Path.Combine(root, "reader");
+        if (!Path.IsPathFullyQualified(executable) ||
+            !string.Equals(executable, Path.Combine(folder, "PadX.Reader.exe"), StringComparison.Ordinal) ||
+            !File.Exists(executable) || File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint) ||
+            File.GetAttributes(executable).HasFlag(FileAttributes.ReparsePoint) || new FileInfo(executable).Length == 0)
+            throw new InvalidOperationException("Reader is missing, linked or invalid. Extract the complete PadX bundle again.");
+    }
+
+    internal static void VerifyReaderAssembly(string file)
+    {
+        const string message = "Incompatible or incomplete PadX Reader. Extract desktop and reader together from the same ZIP.";
+        try
+        {
+            if (!File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
+            {
+                var identity = System.Reflection.AssemblyName.GetAssemblyName(file);
+                if (identity.Name == "PadX.Reader" && identity.Version == new Version(1, 1, 0, 0))
+                    return;
+            }
+        }
+        catch (Exception error) when (error is IOException or BadImageFormatException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(message, error);
+        }
+        throw new InvalidOperationException(message);
     }
 
     private async Task<int> ObserveAsync()
     {
         var output = DrainAsync(process.StandardOutput, line =>
         {
-            if (line == "PADX-READER/1 READY")
+            if (line == "PADX-READER/1 READY" && LoadedRevision != null)
                 ready.TrySetResult();
             const string config = "PADX-READER/1 CONFIG ";
-            const string pause = "PADX-READER/1 PAUSE ";
             if (ReaderConfigurationProtocol.TryReadReply(line, out var id, out var revision, out var code))
             {
                 if (Volatile.Read(ref pending) is { } request && request.Id == id && request.Revision == revision)
@@ -71,6 +118,9 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
             }
             else if (ReaderConfigurationProtocol.TryReadModes(line, out var requestId, out var practice, out var reason))
             {
+                if (requestId != Guid.Empty && (Volatile.Read(ref pending) is not { Revision: "", Id: var expected } ||
+                    expected != requestId))
+                    return;
                 ManuallyPaused = reason == "MANUAL";
                 PracticeMode = practice;
                 Volatile.Write(ref pauseReason, reason switch
@@ -85,21 +135,10 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
                 if (Volatile.Read(ref pending) is { Revision: "" } command && command.Id == requestId)
                     command.Reply.TrySetResult("OK");
             }
-            else if (line.StartsWith(config, StringComparison.Ordinal))
+            else if (LoadedRevision == null && line.StartsWith(config, StringComparison.Ordinal) &&
+                ReaderConfigurationProtocol.IsRevision(line[config.Length..]))
             {
                 Volatile.Write(ref loadedRevision, line[config.Length..]);
-                RuntimeChanged?.Invoke();
-            }
-            else if (line.StartsWith(pause, StringComparison.Ordinal))
-            {
-                Volatile.Write(ref pauseReason, line[pause.Length..] switch
-                {
-                    "FULLSCREEN" => "Paused for fullscreen. A gesture already in progress can finish.",
-                    "MANUAL" => "Paused at launch.",
-                    "PRACTICE" => "Practice mode. Gestures cannot change hardware levels.",
-                    "UNAVAILABLE" => "Fullscreen detection is unavailable.",
-                    _ => null
-                });
                 RuntimeChanged?.Invoke();
             }
             diagnostics.Append("reader", line);
@@ -108,7 +147,6 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
         {
             Volatile.Write(ref lastError, line);
             diagnostics.Append("reader error", line);
-            Trace.TraceWarning("PadX.Reader: {0}", line);
         });
         await process.WaitForExitAsync().ConfigureAwait(false);
         await Task.WhenAll(output, errors).ConfigureAwait(false);
@@ -142,7 +180,8 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
 
     private static async Task DrainAsync(StreamReader stream, Action<string> accept)
     {
-        while (await stream.ReadLineAsync().ConfigureAwait(false) is { } line)
+        var lines = new ProtocolLines(stream, 4096);
+        while (await lines.ReadAsync(CancellationToken.None, drainOverflow: true).ConfigureAwait(false) is { } line)
             accept(line);
     }
 
@@ -156,6 +195,7 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
 
     public void Dispose()
     {
+        peer.Revoke();
         touchPipe?.Dispose();
         clipboard?.Dispose();
         process.Dispose();

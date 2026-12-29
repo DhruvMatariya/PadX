@@ -12,12 +12,21 @@ namespace PadX.App.Services;
 
 internal static class DesktopServices
 {
+    internal static string LocalPreference(string name)
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!Path.IsPathFullyQualified(root))
+            throw new InvalidOperationException("Check access to your Windows Local AppData folder.");
+        return Path.Combine(root, "PadX", name);
+    }
+
     public static ServiceProvider Build(Dispatcher dispatcher)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IUiDispatcher>(new WpfUiDispatcher(dispatcher));
         services.AddSingleton<IConfigurationStorage>(_ => FileConfigurationStorage.ForCurrentUser());
-        services.AddSingleton<ConfigurationService>();
+        services.AddSingleton(provider => new ConfigurationService(
+            provider.GetRequiredService<IConfigurationStorage>(), createOnMissing: true));
         services.AddSingleton(_ => WindowsLevelControls.CreateRegistry(message => Trace.TraceInformation(message)));
         services.AddSingleton(provider => new SlideActionRunner(provider.GetRequiredService<LevelActionRegistry>(),
             error => Trace.TraceError(error.ToString())));
@@ -25,8 +34,7 @@ internal static class DesktopServices
             provider.GetRequiredService<SlideActionRunner>()));
         services.AddSingleton<IPadXEngine>(provider => provider.GetRequiredService<PadXEngine>());
         services.AddSingleton<IPadXConfigurationManager, PadXConfigurationManager>();
-        services.AddSingleton(new SetupState(Path.Combine(Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData), "PadX", "setup-complete")));
+        services.AddSingleton(new SetupState(LocalPreference("setup-complete")));
         services.AddSingleton<TouchMonitor>();
         services.AddSingleton<TestTouchpadViewModel>();
         services.AddSingleton<DashboardViewModel>();

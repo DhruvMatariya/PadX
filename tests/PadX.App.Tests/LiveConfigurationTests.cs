@@ -586,7 +586,7 @@ public sealed class LiveConfigurationTests
         for (int session = 0; session < 2; session++)
         {
             var start = new ProcessStartInfo();
-            using var server = monitor.Attach(start);
+            using var server = monitor.Attach(start, (_, _) => Task.FromResult(true));
             var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             void OnPacket(TouchDiagnostics? packet)
             {

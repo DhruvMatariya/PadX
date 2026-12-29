@@ -10,6 +10,10 @@ On Windows, `control` loads v2 profiles from `%APPDATA%\PadX\configuration.v2.js
 
 See the [7A audit and reproducible synthetic measurements](doc/performance-audit.md) and the [Windows laptop test guide](doc/windows-7a.md). Set `PADX_PERF=1` before launching a fresh desktop to enable local Reader timing summaries. Normal launches have sampling disabled.
 
+## Installation and upgrades
+
+Extract the complete Windows x64 ZIP and launch `PadX.App.exe`. Exit any older copy from the tray first. See [installation and packaging](doc/installation-and-upgrades.md), [configuration compatibility and recovery](doc/configuration-compatibility.md) and the [Windows 7C checklist](doc/windows-7c.md).
+
 ## Getting started
 
 On Dashboard, expand **Get started** to return to setup at any time. Start Reader and check for **Touchpad connected**. Use the default layout or pick an installed app, save a profile, and open **Configure gestures**. Choose a zone, swipe direction, action and operation, then **Apply and Save**. Open **Test Touchpad** to see finger IDs, positions, trails, current zones and recent activity. Skip or finish setup to remember your preference. Setup uses its own local marker and never creates or resets your gesture settings.

@@ -19,7 +19,12 @@ public sealed class DiagnosticPipeTests
         var updates = Channel.CreateUnbounded<TouchDiagnostics?>();
         monitor.Changed += packet => updates.Writer.TryWrite(packet);
         var start = new ProcessStartInfo();
-        using var connection = monitor.Attach(start);
+        // Windows CI exercises the real process/session queries with a same-process pipe.
+        var peer = new ReaderPeer();
+        using var current = Process.GetCurrentProcess();
+        peer.Bind(current);
+        using var connection = monitor.Attach(start, (pipe, cancellation) =>
+            OperatingSystem.IsWindows() ? peer.AcceptAsync(pipe, cancellation) : Task.FromResult(true));
 
         async Task Exchange(bool hidden)
         {
@@ -54,7 +59,7 @@ public sealed class DiagnosticPipeTests
         var blocked = new Blocked();
         var monitor = new TouchMonitor(blocked);
         var start = new ProcessStartInfo();
-        using var connection = monitor.Attach(start);
+        using var connection = monitor.Attach(start, (_, _) => Task.FromResult(true));
         using var client = new NamedPipeClientStream(".", start.Environment["PADX_TOUCH_PIPE"]!,
             PipeDirection.InOut, PipeOptions.Asynchronous);
         await client.ConnectAsync(timeout.Token);

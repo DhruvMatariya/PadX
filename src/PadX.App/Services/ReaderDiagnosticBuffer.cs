@@ -9,6 +9,9 @@ internal sealed class ReaderDiagnosticBuffer
 
     public void Append(string source, string line)
     {
+        if (line.Length > 1024) line = line[..1024] + "…";
+        if (line.Any(char.IsControl))
+            line = new string(line.Select(c => char.IsControl(c) ? ' ' : c).ToArray());
         lock (gate)
         {
             if (lines.Count == Capacity)

@@ -1,6 +1,5 @@
 #if WINDOWS
 using System.Diagnostics;
-using System.Text.Json;
 using PadX.Actions;
 using PadX.Core;
 using PadX.Core.Configuration;
@@ -19,13 +18,13 @@ internal static class LiveSlideControl
             return;
         using var current = Process.GetCurrentProcess();
         using var lease = AcquireControlLease(current.SessionId);
-        var version1 = path is null ? null : ReadConfig(path);
+        var version1 = path is null ? null : await LegacyConfiguration.ReadAsync(path, parentStopping);
         var managed = parentStopping.CanBeCanceled;
         var version2 = path is null ? await LoadVersion2Async(managed) : null;
         // Only optional output goes through this queue. Never shed readiness or control replies.
         await using var logs = new BufferedOutput<Action>(256, write => write());
-        void Info(string message) => logs.Post(() => Console.WriteLine(message));
-        void Error(string message) => logs.Post(() => Console.Error.WriteLine(message));
+        void Info(string message) => logs.Post(() => Console.WriteLine(message.ReplaceLineEndings(" ")));
+        void Error(string message) => logs.Post(() => Console.Error.WriteLine(message.ReplaceLineEndings(" ")));
         await using var cursorLock = new WindowsCursorLock(Error);
         await using var overlay = new LevelOverlayHost(Error);
         var history = new TouchHistory();
@@ -195,7 +194,8 @@ internal static class LiveSlideControl
             var token = lifetime.Token;
             var store = FileConfigurationStorage.ForCurrentUser();
             var service = new ConfigurationService(store);
-            while (!token.IsCancellationRequested && await commands.ReadLineAsync(token).ConfigureAwait(false) is { } line)
+            var lines = new ProtocolLines(commands, 160);
+            while (!token.IsCancellationRequested && await lines.ReadAsync(token).ConfigureAwait(false) is { } line)
             {
                 if (ReaderConfigurationProtocol.TryReadPause(line, out var pauseId, out var value))
                 {
@@ -216,7 +216,11 @@ internal static class LiveSlideControl
         }
         catch (OperationCanceledException) { }
         catch (ObjectDisposedException) { }
-        catch (Exception error) { Console.Error.WriteLine($"Reader configuration channel closed: {error.Message}"); }
+        catch (Exception)
+        {
+            try { Console.Error.WriteLine("Reader control channel closed unexpectedly. Restart Reader."); }
+            catch (IOException) { /* Desktop closed its error stream. */ }
+        }
         finally
         {
             try { lifetime.Cancel(); }
@@ -274,10 +278,14 @@ internal static class LiveSlideControl
 
         var startup = await RuntimeConfiguration.LoadAsync(new ConfigurationService(store));
         var result = startup.StoreResult;
+        if (managed)
+        {
+            Console.WriteLine($"V2 configuration: {result.Status}");
+            if (result.Status is not (ConfigurationStatus.Success or ConfigurationStatus.Recovered or ConfigurationStatus.NotFound))
+                throw new InvalidOperationException($"Reader could not load saved settings ({result.Status}). Check Dashboard.");
+            return startup.Configuration;
+        }
         Console.WriteLine($"V2 configuration: {result.Status} · {store.PrimaryPath}");
-        if (managed && result.Status is not (ConfigurationStatus.Success or ConfigurationStatus.Recovered or ConfigurationStatus.NotFound))
-            throw new InvalidOperationException($"Reader could not load saved settings ({result.Status}): " +
-                (result.Diagnostics.FirstOrDefault()?.Message ?? store.PrimaryPath));
         foreach (var profile in startup.Configuration.ApplicationProfiles.Prepend(startup.Configuration.DefaultProfile))
             foreach (var zone in profile.Zones)
                 Console.WriteLine($"Configured [{profile.Id}] {zone.Geometry.Id} ({(zone.Enabled && profile.Enabled ? "enabled" : "disabled")}): " +
@@ -292,19 +300,6 @@ internal static class LiveSlideControl
         if (result.Status is not (ConfigurationStatus.Success or ConfigurationStatus.Recovered))
             Console.Error.WriteLine($"Using in-memory defaults ({result.Status}). Configuration path: {store.PrimaryPath}");
         return startup.Configuration;
-    }
-
-    private static AppConfig ReadConfig(string path)
-    {
-        using var stream = File.OpenRead(path);
-        var config = JsonSerializer.Deserialize<AppConfig>(stream, JsonSerializerOptions.Web);
-        if (config is not { Version: 1, Zones: not null, Profiles: not null } ||
-            config.Profiles.Any(profile => profile?.Bindings is null ||
-                profile.Bindings.Any(binding => binding?.Actions is null || binding.Actions.Any(action => action is null))))
-        {
-            throw new InvalidDataException("Expected a version 1 PadX configuration with zones and profile bindings.");
-        }
-        return config;
     }
 
     private static (string? Path, bool Paused, bool Practice) ParseArguments(string[] args)

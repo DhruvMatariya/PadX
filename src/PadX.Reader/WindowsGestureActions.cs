@@ -55,10 +55,11 @@ internal sealed class WindowsGestureActions(TouchHistory history, ScreenshotSoun
         var name = Environment.GetEnvironmentVariable("PADX_CLIPBOARD_PIPE");
         if (string.IsNullOrEmpty(name))
             throw new InvalidOperationException("Start Reader from PadX to use Clipboard History.");
-        var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        var client = DesktopPeer.Create(name);
         try
         {
             await client.ConnectAsync(2000, cancellation);
+            DesktopPeer.Verify(client);
             var session = new Session(client, history);
             await session.Exchange("OPEN", cancellation);
             history.Add("Clipboard history opened");
@@ -69,7 +70,7 @@ internal sealed class WindowsGestureActions(TouchHistory history, ScreenshotSoun
 
     private sealed class Session(NamedPipeClientStream pipe, TouchHistory history) : IClipboardGesture
     {
-        private readonly StreamReader reader = new(pipe);
+        private readonly ProtocolLines reader = new(new StreamReader(pipe), 16);
         private readonly StreamWriter writer = new(pipe) { AutoFlush = true };
         private bool committed;
 
@@ -78,7 +79,7 @@ internal sealed class WindowsGestureActions(TouchHistory history, ScreenshotSoun
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             deadline.CancelAfter(TimeSpan.FromSeconds(6));
             await writer.WriteLineAsync(command.AsMemory(), deadline.Token);
-            if (await reader.ReadLineAsync(deadline.Token) != "OK")
+            if (await reader.ReadAsync(deadline.Token) != "OK")
                 throw new InvalidOperationException("Clipboard History unavailable. Check the PadX notice.");
         }
 

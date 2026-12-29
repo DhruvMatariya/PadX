@@ -69,6 +69,8 @@ internal sealed partial class DashboardViewModel : ObservableObject, IDisposable
                 ConfigurationStatus.Success => new("Loaded", "Using configuration from the local store.", false, summary),
                 ConfigurationStatus.Recovered => new("Recovered from backup", "PadX restored a validated backup.", false, summary),
                 ConfigurationStatus.NotFound => new("Built-in defaults", "No saved configuration was found.", false, summary),
+                ConfigurationStatus.RecoveryRequired => new("Configuration needs recovery",
+                    "Keep copies of configuration.v2.json and its .bak in %APPDATA%\\PadX. Restore a valid V2 file and restart PadX.", true, summary),
                 ConfigurationStatus.Conflict => new("Current configuration retained", diagnostic, true, summary),
                 _ => new("Could not load configuration", diagnostic, true, summary)
             };

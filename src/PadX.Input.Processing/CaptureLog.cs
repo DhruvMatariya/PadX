@@ -23,6 +23,8 @@ public static class CaptureLog
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
+        AllowDuplicateProperties = false,
+        MaxDepth = 32,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
     };
     public const int Version = 1;
@@ -30,14 +32,38 @@ public static class CaptureLog
     public static void Write(TextWriter output, CaptureEvent entry) =>
         output.WriteLine(JsonSerializer.Serialize(entry, Json));
 
+    private static IEnumerable<string> ReadRecords(TextReader input)
+    {
+        const int limit = 4 * 1024 * 1024;
+        var line = new System.Text.StringBuilder();
+        var chunk = new char[4096];
+        int read;
+        while ((read = input.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            int start = 0;
+            while (start < read)
+            {
+                var end = Array.IndexOf(chunk, '\n', start, read - start);
+                int length = (end < 0 ? read : end) - start;
+                if (length > limit - line.Length)
+                    throw new InvalidDataException("Capture record exceeds 4 MiB of text.");
+                line.Append(chunk, start, length);
+                if (end < 0) break;
+                yield return line.ToString();
+                line.Clear();
+                start = end + 1;
+            }
+        }
+        if (line.Length > 0) yield return line.ToString();
+    }
+
     /// <summary>Decodes recorded bytes and rebuilds frames. Previously logged frames are ignored.</summary>
     public static void Replay(TextReader input, Action<CaptureEvent> emit)
     {
         var devices = new Dictionary<string, TouchpadReportReader?>(StringComparer.Ordinal);
         var lineNumber = 0;
         DateTimeOffset timestamp = default;
-        string? line;
-        while ((line = input.ReadLine()) is not null)
+        foreach (var line in ReadRecords(input))
         {
             lineNumber++;
             CaptureEvent entry;
@@ -59,11 +85,15 @@ public static class CaptureLog
             }
             timestamp = entry.Timestamp;
             var id = entry.DeviceId;
+            if (id is { Length: > 256 } || id?.Any(char.IsControl) == true)
+                throw new InvalidDataException($"Invalid capture device identifier on line {lineNumber}.");
             switch (entry.Kind)
             {
                 case "device" when !string.IsNullOrEmpty(id) && entry.Device is not null:
                     if (devices.Remove(id, out var previous))
                         previous?.Reset("the device was registered again");
+                    if (devices.Count >= 128)
+                        throw new InvalidDataException("Too many simultaneous capture devices.");
                     var layout = entry.Device.Layout;
                     devices[id] = layout is null ? null : new TouchpadReportReader(layout,
                         message => emit(new CaptureEvent("diagnostic", timestamp, id, Message: message)));

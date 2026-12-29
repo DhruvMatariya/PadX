@@ -33,6 +33,8 @@ public static class ReaderConfigurationProtocol
             !Guid.TryParseExact(request, "N", out id) || flag is not ("0" or "1") ||
             state is not ("MANUAL" or "FULLSCREEN" or "PRACTICE" or "UNAVAILABLE" or "NONE"))
             return false;
+        if (state == "PRACTICE" && flag != "1" || state is "NONE" or "UNAVAILABLE" && flag != "0")
+            return false;
         practice = flag == "1";
         reason = state;
         return true;
@@ -65,6 +67,6 @@ public static class ReaderConfigurationProtocol
         return true;
     }
 
-    private static bool IsRevision(string value) =>
+    public static bool IsRevision(string value) =>
         value.Length == 64 && value.All(character => character is >= '0' and <= '9' or >= 'A' and <= 'F');
 }

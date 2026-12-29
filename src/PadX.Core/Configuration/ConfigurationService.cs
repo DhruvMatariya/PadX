@@ -3,9 +3,10 @@ using System.Text.Json;
 namespace PadX.Core.Configuration;
 
 /// <summary>Manages version 2 configuration documents without loading them into the gesture engine.</summary>
-public sealed class ConfigurationService(IConfigurationStorage storage)
+public sealed class ConfigurationService(IConfigurationStorage storage, bool createOnMissing = false)
 {
-    private static readonly JsonDocumentOptions DocumentOptions = new() { AllowDuplicateProperties = false };
+    public const int LocalByteLimit = 16 * 1024 * 1024;
+    private static readonly JsonDocumentOptions DocumentOptions = new() { AllowDuplicateProperties = false, MaxDepth = 32 };
     private static readonly JsonSerializerOptions WriteOptions = new(ConfigurationJson.Options) { WriteIndented = true };
     private readonly IConfigurationStorage storage = storage ?? throw new ArgumentNullException(nameof(storage));
 
@@ -76,7 +77,16 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
 
         var backup = await ReadDocumentAsync(storage.BackupPath, cancellationToken).ConfigureAwait(false);
         if (primary.Result.Status == ConfigurationStatus.NotFound && backup.Result.Status == ConfigurationStatus.NotFound)
-            return primary.Result;
+        {
+            // Only the desktop opts in. Both reads and the create-only write share one lease.
+            if (!createOnMissing)
+                return primary.Result;
+            var fresh = Prepare(CreateDefault(), storage.PrimaryPath, cancellationToken);
+            if (fresh.Result.Status != ConfigurationStatus.Success)
+                return fresh.Result;
+            return await TryWriteAsync(storage.PrimaryPath, fresh.Bytes!, overwrite: false, cancellationToken)
+                .ConfigureAwait(false) ?? fresh.Result;
+        }
         if (backup.Result.Status != ConfigurationStatus.Success)
             return CanRecover(backup.Result.Status) ? RecoveryUnavailable(primary, backup) :
                 new(backup.Result.Status, null, [.. primary.Result.Diagnostics, .. backup.Result.Diagnostics]);
@@ -112,6 +122,16 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
         }
         if (primary.Result.Status == ConfigurationStatus.Success)
         {
+            var backup = await ReadDocumentAsync(storage.BackupPath, cancellationToken).ConfigureAwait(false);
+            if (backup.Result.Status is not (ConfigurationStatus.Success or ConfigurationStatus.NotFound))
+            {
+                if (!CanRecover(backup.Result.Status))
+                    return backup.Result;
+                var archive = await ArchiveAsync(storage.BackupPath, backup.Bytes!, [], cancellationToken)
+                    .ConfigureAwait(false);
+                if (archive is not null)
+                    return archive;
+            }
             var failure = await TryWriteAsync(storage.BackupPath, primary.Bytes!, overwrite: true, cancellationToken)
                 .ConfigureAwait(false);
             if (failure is not null)
@@ -182,7 +202,25 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
     {
         // Use the primary's directory and prefix so an interrupted archive uses the same cleanup policy.
         var origin = string.Equals(source, storage.PrimaryPath, StringComparison.Ordinal) ? "primary" : "backup";
-        var archive = $"{storage.PrimaryPath}.invalid-{origin}-{Guid.NewGuid():N}.json";
+        var suffix = origin == "backup"
+            ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))
+            : Guid.NewGuid().ToString("N");
+        var archive = $"{storage.PrimaryPath}.invalid-{origin}-{suffix}.json";
+        // Explicit initialization can leave the same damaged backup until the next rotation.
+        if (origin == "backup")
+        {
+            try
+            {
+                var saved = await storage.ReadAsync(archive, cancellationToken).ConfigureAwait(false);
+                if (saved.AsSpan().SequenceEqual(bytes))
+                {
+                    diagnostics.Add(new(archive, "$", $"Original contents from '{source}' already preserved."));
+                    return null;
+                }
+                archive = $"{storage.PrimaryPath}.invalid-backup-{Guid.NewGuid():N}.json";
+            }
+            catch (FileNotFoundException) { } // First preservation of these bytes.
+        }
         var failure = await TryWriteAsync(archive, bytes, overwrite: false, cancellationToken).ConfigureAwait(false);
         if (failure is null)
             diagnostics.Add(new(archive, "$", $"Preserved original contents from '{source}'."));
@@ -202,7 +240,9 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
         }
         catch (InvalidDataException ex)
         {
-            return new(Failure(ConfigurationStatus.InvalidConfiguration, path, "$", ex.Message));
+            // A rejected read has no bytes to archive. Never replace that file during recovery.
+            return new(Failure(portable ? ConfigurationStatus.InvalidConfiguration : ConfigurationStatus.IoFailure,
+                path, "$", ex.Message));
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -266,9 +306,12 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
     {
         try
         {
+            if (bytes.Length > LocalByteLimit)
+                return Failure(ConfigurationStatus.IoFailure, path, "$", "Local configuration exceeds 16 MiB.");
             // Windows editors may add a UTF-8 BOM. Archives preserve the original bytes.
             if (bytes.Span.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }))
                 bytes = bytes[3..];
+            var computed = !portable && ConfigurationJson.HasComputedFields(bytes.Span);
             using var document = JsonDocument.Parse(bytes, DocumentOptions);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
@@ -286,6 +329,8 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
                 return Failure(ConfigurationStatus.UnsupportedSchemaVersion, path, "$.schemaVersion",
                     $"Schema version {number} is unsupported. Use PadX with support for that version or supply schema version {PadXConfiguration.CurrentSchemaVersion}.");
 
+            if (computed)
+                return Failure(ConfigurationStatus.InvalidConfiguration, path, "$", "Remove computed properties from the configuration.");
             if (portable && PortableConfiguration.Check(root, bytes.Length) is { } issue)
                 return Failure(ConfigurationStatus.InvalidConfiguration, path, "$", issue);
             var configuration = root.Deserialize<PadXConfiguration>(ConfigurationJson.Options);
@@ -293,7 +338,11 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
             return errors.Count == 0 ? new(ConfigurationStatus.Success, configuration, []) :
                 InvalidConfiguration(path, errors);
         }
-        catch (InvalidOperationException) when (portable)
+        catch (InvalidDataException ex)
+        {
+            return Failure(ConfigurationStatus.IoFailure, path, "$", ex.Message);
+        }
+        catch (InvalidOperationException)
         {
             return Failure(ConfigurationStatus.InvalidJson, path, "$", "Invalid text or JSON value in the configuration.");
         }
@@ -324,7 +373,8 @@ public sealed class ConfigurationService(IConfigurationStorage storage)
             ConfigurationStorageBusyException => ConfigurationStatus.Busy,
             UnauthorizedAccessException => ConfigurationStatus.AccessDenied,
             _ => ConfigurationStatus.IoFailure
-        }, path, "$", exception.Message);
+        }, path, "$", exception is UnauthorizedAccessException
+            ? $"Check read/write permissions for '{path}'. {exception.Message}" : exception.Message);
 
     private static ConfigurationResult InvalidConfiguration(string path, IReadOnlyList<ConfigurationError> errors) =>
         new(ConfigurationStatus.InvalidConfiguration, null,

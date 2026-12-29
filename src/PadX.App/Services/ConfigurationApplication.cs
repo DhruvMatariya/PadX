@@ -53,7 +53,7 @@ internal sealed class ConfigurationApplication(IPadXConfigurationManager manager
         try
         {
             int seconds = 1;
-            while (!token.IsCancellationRequested)
+            for (int attempt = 0; attempt < 5 && !token.IsCancellationRequested; attempt++)
             {
                 await Task.Delay(TimeSpan.FromSeconds(seconds), token).ConfigureAwait(false);
                 await operations.WaitAsync(token).ConfigureAwait(false);
@@ -71,6 +71,7 @@ internal sealed class ConfigurationApplication(IPadXConfigurationManager manager
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception) { System.Diagnostics.Trace.TraceWarning("Configuration sync interrupted. Restart Reader."); }
     }
 
     private async Task<ReaderSyncResult> SendAsync(string revision, CancellationToken token)
@@ -83,6 +84,10 @@ internal sealed class ConfigurationApplication(IPadXConfigurationManager manager
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             return new(ReaderSyncState.Failed, "Synchronization was cancelled.");
+        }
+        catch (Exception)
+        {
+            return new(ReaderSyncState.Failed, "Reader synchronization unavailable. Restart Reader to load saved settings.");
         }
     }
 

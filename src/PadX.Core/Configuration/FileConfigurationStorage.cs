@@ -67,15 +67,16 @@ public sealed class FileConfigurationStorage : IConfigurationStorage
     }
 
     public Task<byte[]> ReadAsync(string path, CancellationToken cancellationToken) =>
-        File.ReadAllBytesAsync(path, cancellationToken);
+        ReadPortableAsync(path, ConfigurationService.LocalByteLimit, cancellationToken);
 
     public async Task<byte[]> ReadPortableAsync(string path, int limit, CancellationToken token)
     {
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (!stream.CanSeek || stream.Length > limit)
+        var length = stream.CanSeek ? stream.Length : -1;
+        if (length < 0 || length > limit)
             throw new InvalidDataException($"Choose a regular file no larger than {limit / 1024} KiB.");
-        var bytes = new byte[(int)stream.Length];
+        var bytes = new byte[(int)length];
         await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
         if (stream.ReadByte() != -1)
             throw new IOException("File changed while reading. Try again.");

@@ -73,8 +73,11 @@ internal sealed class WindowsClipboardHost : IDisposable
     private Window? notice;
     private readonly Task worker;
 
-    public WindowsClipboardHost(ProcessStartInfo start)
+    private readonly ReaderPeer peer;
+
+    public WindowsClipboardHost(ProcessStartInfo start, ReaderPeer peer)
     {
+        this.peer = peer;
         dispatcher = Application.Current.Dispatcher;
         start.Environment["PADX_CLIPBOARD_PIPE"] = name;
         worker = Task.Run(ServeAsync);
@@ -90,9 +93,18 @@ internal sealed class WindowsClipboardHost : IDisposable
                 using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(token);
+                if (!await peer.AcceptAsync(pipe, token))
+                {
+                    Trace.TraceWarning("Clipboard connection rejected. Reader identity unavailable.");
+                    continue;
+                }
                 var session = new ClipboardSession(new WpfUiDispatcher(dispatcher), new WindowsHistory(), Render, Hide, Notice, Review);
                 try { await session.RunAsync(pipe, token); }
                 catch (IOException) { }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    Trace.TraceWarning("Clipboard request timed out.");
+                }
                 catch (Exception) when (!token.IsCancellationRequested)
                 {
                     Trace.TraceWarning("Clipboard selection cancelled.");

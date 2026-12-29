@@ -362,6 +362,109 @@ public sealed class ConfigurationPersistenceTests
         Assert.Equal(before, await File.ReadAllTextAsync(store.Storage.PrimaryPath));
     }
 
+    [Fact]
+    public async Task DesktopFirstLaunchCreatesOnlyOneValidDefaultAcrossCompetingStarts()
+    {
+        using var store = new TestStore();
+        var launches = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
+            new ConfigurationService(store.Storage, createOnMissing: true).LoadAsync()));
+        foreach (var launch in launches)
+        {
+            Assert.Equal(ConfigurationStatus.Success, launch.Status);
+            Assert.Equal(ConfigurationRevision.Compute(PadXConfiguration.CreateDefault()),
+                ConfigurationRevision.Compute(launch.Configuration!));
+        }
+        Assert.False(File.Exists(store.Storage.BackupPath));
+        Assert.Equal(ConfigurationStatus.Success, (await store.Service.LoadAsync()).Status);
+    }
+
+    [Fact]
+    public async Task SeparateUserRootsRetainIndependentSettingsAfterRestart()
+    {
+        using var first = new TestStore();
+        using var second = new TestStore();
+        await first.Service.SaveAsync(NamedConfiguration("Work"));
+        var before = await File.ReadAllBytesAsync(first.Storage.PrimaryPath);
+        var other = await new ConfigurationService(second.Storage, true).LoadAsync();
+        Assert.False(other.Configuration!.Global.StartInPracticeMode);
+        var original = await new ConfigurationService(first.Storage, true).LoadAsync();
+        Assert.Equal("Work", original.Configuration!.DefaultProfile.DisplayName);
+        Assert.Equal(before, await File.ReadAllBytesAsync(first.Storage.PrimaryPath));
+    }
+
+    [Fact]
+    public async Task OlderV2UsesDefaultsWithoutRewritingTheFile()
+    {
+        using var store = new TestStore();
+        Directory.CreateDirectory(store.DirectoryPath);
+        var json = JsonSerializer.SerializeToNode(PadXConfiguration.CreateDefault(), ConfigurationJson.Options)!;
+        json["global"] = new System.Text.Json.Nodes.JsonObject();
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(json);
+        await File.WriteAllBytesAsync(store.Storage.PrimaryPath, bytes);
+        var loaded = await new ConfigurationService(store.Storage, true).LoadAsync();
+        Assert.False(loaded.Configuration!.Global.StartWithWindows);
+        Assert.True(loaded.Configuration.Global.PauseInFullscreen);
+        Assert.True(loaded.Configuration.Global.CursorLock.Enabled);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(store.Storage.PrimaryPath));
+    }
+
+    [Theory]
+    [InlineData("broken", ConfigurationStatus.RecoveryRequired)]
+    [InlineData("""{"schemaVersion":900}""", ConfigurationStatus.UnsupportedSchemaVersion)]
+    [InlineData("""{"version":1}""", ConfigurationStatus.UnsupportedSchemaVersion)]
+    public async Task DesktopDoesNotInitializeOverExistingEvidence(string contents, ConfigurationStatus status)
+    {
+        using var store = new TestStore();
+        Directory.CreateDirectory(store.DirectoryPath);
+        await File.WriteAllTextAsync(store.Storage.PrimaryPath, contents);
+        await File.WriteAllTextAsync(store.Storage.BackupPath, "damaged");
+        Assert.Equal(status, (await new ConfigurationService(store.Storage, true).LoadAsync()).Status);
+        Assert.Equal(contents, await File.ReadAllTextAsync(store.Storage.PrimaryPath));
+        Assert.Equal("damaged", await File.ReadAllTextAsync(store.Storage.BackupPath));
+    }
+
+    [Fact]
+    public async Task FutureBackupPreventsRotationEvenWithValidPrimary()
+    {
+        using var store = new TestStore();
+        await store.Service.SaveAsync(NamedConfiguration("Before"));
+        const string future = """{"schemaVersion":99}""";
+        await File.WriteAllTextAsync(store.Storage.BackupPath, future);
+        Assert.Equal(ConfigurationStatus.UnsupportedSchemaVersion,
+            (await store.Service.SaveAsync(NamedConfiguration("After"))).Status);
+        Assert.Equal(future, await File.ReadAllTextAsync(store.Storage.BackupPath));
+        Assert.Equal("Before", (await store.Service.LoadAsync()).Configuration!.DefaultProfile.DisplayName);
+    }
+
+    [Fact]
+    public async Task InterruptedRotationPreservesDamagedBackupAndLastValidSettings()
+    {
+        using var store = new TestStore();
+        await store.Service.SaveAsync(NamedConfiguration("Before"));
+        await File.WriteAllTextAsync(store.Storage.BackupPath, "damaged");
+        var interrupted = new ConfigurationService(new WriteHook(store.Storage, (path, _) =>
+            path == store.Storage.PrimaryPath ? throw new IOException("Interrupted") : Task.CompletedTask));
+        Assert.Equal(ConfigurationStatus.IoFailure, (await interrupted.SaveAsync(NamedConfiguration("After"))).Status);
+        var archive = Assert.Single(Directory.GetFiles(store.DirectoryPath, "*.invalid-backup-*.json"));
+        Assert.Equal("damaged", await File.ReadAllTextAsync(archive));
+        File.Delete(store.Storage.PrimaryPath);
+        var recovered = await new ConfigurationService(store.Storage, true).LoadAsync();
+        Assert.Equal(ConfigurationStatus.Recovered, recovered.Status);
+        Assert.Equal("Before", recovered.Configuration!.DefaultProfile.DisplayName);
+    }
+
+    [Fact]
+    public async Task DeniedFirstWriteLeavesNoPartialSettings()
+    {
+        using var store = new TestStore();
+        var denied = new ConfigurationService(new WriteHook(store.Storage, (_, _) =>
+            throw new UnauthorizedAccessException()), true);
+        var result = await denied.LoadAsync();
+        Assert.Equal(ConfigurationStatus.AccessDenied, result.Status);
+        Assert.Contains("permissions", Assert.Single(result.Diagnostics).Message);
+        Assert.False(File.Exists(store.Storage.PrimaryPath));
+    }
+
     private static PadXConfiguration NamedConfiguration(string name)
     {
         var defaults = PadXConfiguration.CreateDefault();

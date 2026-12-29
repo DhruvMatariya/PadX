@@ -49,8 +49,8 @@ public static class ConfigurationValidator
         }
 
         ValidateId(profile.Id, path + ".id", profileIds, errors);
-        if (string.IsNullOrWhiteSpace(profile.DisplayName))
-            errors.Add(new(path + ".displayName", "A display name is required."));
+        if (!ValidLabel(profile.DisplayName))
+            errors.Add(new(path + ".displayName", "Use a display name of 1–1024 characters without control characters."));
         if (isFallback && !profile.Enabled)
             errors.Add(new(path + ".enabled", "The fallback profile must be enabled."));
 
@@ -116,8 +116,8 @@ public static class ConfigurationValidator
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(zone.DisplayName))
-            errors.Add(new(path + ".displayName", "A display name is required."));
+        if (!ValidLabel(zone.DisplayName))
+            errors.Add(new(path + ".displayName", "Use a display name of 1–1024 characters without control characters."));
         ValidateSensitivity(zone.Sensitivity, path + ".sensitivity", errors);
 
         if (zone.Geometry is { } geometry)
@@ -153,9 +153,12 @@ public static class ConfigurationValidator
             errors.Add(new(dimensionPath, "The zone extends beyond the normalized touchpad bounds."));
     }
 
+    internal static bool ValidLabel(string? value) => !string.IsNullOrWhiteSpace(value) &&
+        value.Length <= 1024 && !value.Any(char.IsControl);
+
     private static void ValidateId(string? id, string path, HashSet<string> ids, List<ConfigurationError> errors)
     {
-        if (string.IsNullOrWhiteSpace(id) || id != id.Trim())
+        if (!ValidLabel(id) || id != id!.Trim())
             errors.Add(new(path, "An identifier without leading or trailing whitespace is required."));
         else if (!ids.Add(id))
             errors.Add(new(path, $"Duplicate identifier '{id}'."));
