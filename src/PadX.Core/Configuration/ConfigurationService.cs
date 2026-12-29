@@ -38,7 +38,8 @@ public sealed class ConfigurationService(IConfigurationStorage storage, bool cre
     public async Task<ConfigurationResult> ImportAsync(string filePath, CancellationToken cancellationToken = default) =>
         (await ReadDocumentAsync(filePath, cancellationToken, portable: true).ConfigureAwait(false)).Result;
 
-    internal async Task<ConfigurationResult> ReadSavedAsync(string path, CancellationToken cancellationToken) =>
+    /// <summary>Validate a local V2 file without recovery, initialization or writes.</summary>
+    public async Task<ConfigurationResult> ReadSavedAsync(string path, CancellationToken cancellationToken) =>
         (await ReadDocumentAsync(path, cancellationToken).ConfigureAwait(false)).Result;
 
     /// <summary>Writes a new portable document. An existing destination is preserved.</summary>

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>0.7.4</Version>
+    <ApplicationIcon>../../src/PadX.App/Resources/PadX.ico</ApplicationIcon>
+    <AssemblyName Condition="'$(Payload)' != ''">PadX-Setup-x64</AssemblyName>
+    <AssemblyName Condition="'$(Payload)' == ''">PadX-Uninstall</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="PayloadHash" Value="$(PayloadHash)" Condition="'$(Payload)' != ''" />
+    <ProjectReference Include="../../src/PadX.Core/PadX.Core.csproj" />
+    <Compile Include="../../src/PadX.App/Services/StartupRegistration.cs" Link="StartupRegistration.cs" />
+    <EmbeddedResource Condition="'$(Payload)' != ''" Include="$(Payload)" LogicalName="portable.zip" />
+    <EmbeddedResource Condition="'$(Payload)' != ''" Include="$(RemovalTool)" LogicalName="PadX-Uninstall.exe" />
+  </ItemGroup>
+</Project>

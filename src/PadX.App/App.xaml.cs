@@ -71,7 +71,14 @@ public partial class App : Application
                     previousState = MainWindow.WindowState;
             };
             session.ShowInitial(e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase));
-            instance.Listen(services.GetRequiredService<IUiDispatcher>(), () => Restore(false));
+            instance.Listen(services.GetRequiredService<IUiDispatcher>(), () => Restore(false),
+                () =>
+                {
+                    if (!stopping && MessageBox.Show("Exit PadX for installation or removal? Save your edits before continuing.",
+                        "PadX maintenance", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+                        == MessageBoxResult.Yes)
+                        _ = CloseAsync(0);
+                });
             await settings.CheckStartupAsync(false);
             if (stopping) return;
             if (settings.StartupMismatch) tray.Report(settings.StartupMessage);

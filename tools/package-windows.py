@@ -6,9 +6,10 @@ import struct
 import subprocess
 import tempfile
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "artifacts" / "PadX-7C-win-x64.zip"
+OUTPUT = ROOT / "artifacts" / "PadX-7D-win-x64.zip"
 
 
 def require(condition, message):
@@ -59,7 +60,8 @@ def package(work):
     files = runtime(out, "PadX.App") | runtime(out / "reader", "PadX.Reader")
     entries = {file.relative_to(out).as_posix(): file for file in files}
     for path in ("LICENSE", "doc/installation-and-upgrades.md", "doc/configuration-compatibility.md",
-                 "doc/windows-7c.md"):
+                 "doc/windows-7c.md", "doc/windows-7b.md", "doc/windows-7a.md",
+                 "doc/windows-7d.md", "doc/setup.md"):
         entries[path] = ROOT / path
     archive = work / OUTPUT.name
     with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED) as bundle:
@@ -75,7 +77,71 @@ def package(work):
     print(OUTPUT, len(entries), "files, SHA256", hashlib.sha256(OUTPUT.read_bytes()).hexdigest())
 
 
+def digest(file):
+    with file.open("rb") as stream:
+        sha = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            sha.update(chunk)
+        return sha.hexdigest()
+
+
+def publish_tool(work, name, properties):
+    folder = work / name
+    subprocess.run(["dotnet", "publish", "tools/PadX.Setup/PadX.Setup.csproj", "-c", "Release",
+                    "-r", "win-x64", "--self-contained", "true", "-p:PublishSingleFile=true",
+                    "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:DebugType=None",
+                    "-p:EnableCompressionInSingleFile=true", "--disable-build-servers",
+                    "-m:1", "-o", str(folder), *properties], cwd=ROOT, check=True)
+    exe = folder / (name + ".exe")
+    require(set(folder.iterdir()) == {exe}, list(folder.iterdir()))
+    with exe.open("rb") as stream:
+        require(stream.read(2) == b"MZ", exe)
+        stream.seek(60)
+        stream.seek(struct.unpack("<I", stream.read(4))[0])
+        require(stream.read(6) == b"PE\0\0\x64\x86", exe)
+        stream.seek(24 + 68 - 6, 1)
+        require(stream.read(2) == b"\x02\0", "Expected Windows GUI subsystem")
+        stream.seek(max(0, exe.stat().st_size - 65536))
+        metadata = stream.read()
+        for dll in (name + ".dll", "PadX.Core.dll", "System.Private.CoreLib.dll", "System.Windows.Forms.dll"):
+            require(dll.encode() in metadata, "Missing bundle entry " + dll)
+    print(name, exe.stat().st_size, digest(exe))
+    return exe
+
+
+def verify_embedded(setup, removal):
+    # The .NET 10 bundle directory stores offset, size, deflated size, type and short name.
+    with setup.open("rb") as stream:
+        stream.seek(-65536, 2)
+        index = stream.read().rfind(b"PadX-Setup-x64.dll")
+        require(index >= 26, "Missing setup assembly")
+        stream.seek(-65536 + index - 26, 2)
+        offset, size, compressed = struct.unpack("<QQQ", stream.read(24))
+        stream.seek(offset)
+        assembly = zlib.decompress(stream.read(compressed), -15) if compressed else stream.read(size)
+        require(len(assembly) == size and assembly.startswith(b"MZ"), "Invalid setup assembly")
+    for resource in (OUTPUT, removal):
+        require(resource.read_bytes() in assembly, "Embedded bytes differ for " + resource.name)
+    require(digest(OUTPUT).upper().encode() in assembly, "Missing payload digest")
+    print("Embedded ZIP, digest and uninstaller verified")
+
+
+def installer(work):
+    removal = publish_tool(work, "PadX-Uninstall", [])
+    setup = publish_tool(work, "PadX-Setup-x64", [
+        "-p:Payload=" + str(OUTPUT), "-p:PayloadHash=" + digest(OUTPUT).upper(),
+        "-p:RemovalTool=" + str(removal)])
+    verify_embedded(setup, removal)
+    final = OUTPUT.parent / setup.name
+    setup.replace(final)
+    checks = OUTPUT.parent / "PadX-7D-SHA256.txt"
+    checks.write_text("".join(f"{digest(path)}  {path.name}\n" for path in (final, OUTPUT)), encoding="ascii")
+    print(checks.read_text())
+
+
 if __name__ == "__main__":
     OUTPUT.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUTPUT.parent) as temporary:
-        package(Path(temporary).resolve())
+        work = Path(temporary).resolve()
+        package(work)
+        installer(work)

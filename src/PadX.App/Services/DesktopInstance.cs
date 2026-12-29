@@ -32,6 +32,8 @@ internal sealed class DesktopInstance : IDisposable
     private EventWaitHandle? activation;
     private readonly Mutex mutex = new(false, "PadX.Desktop.Owner", Scope);
     private RegisteredWaitHandle? wait;
+    private RegisteredWaitHandle? shutdownWait;
+    private EventWaitHandle? shutdown;
     private bool owns;
 
     public bool Enter()
@@ -48,12 +50,25 @@ internal sealed class DesktopInstance : IDisposable
         return owns;
     }
 
-    public void Listen(IUiDispatcher dispatcher, Action restore) =>
+    public void Listen(IUiDispatcher dispatcher, Action restore, Action close)
+    {
+        var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "PadX");
+        if (string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), installed,
+                StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(installed, ".padx-release")))
+        {
+            shutdown = new(false, EventResetMode.AutoReset, "PadX.Desktop.MaintenanceExit", Scope);
+            shutdownWait = ThreadPool.RegisterWaitForSingleObject(shutdown, (_, _) => dispatcher.Post(close),
+                null, Timeout.Infinite, false);
+        }
         wait = ThreadPool.RegisterWaitForSingleObject(activation!, (_, _) => dispatcher.Post(restore),
             null, Timeout.Infinite, false);
+    }
 
     public void Dispose()
     {
+        shutdownWait?.Unregister(null);
+        shutdown?.Dispose();
         wait?.Unregister(null);
         if (owns) mutex.ReleaseMutex();
         mutex.Dispose();

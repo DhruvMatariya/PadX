@@ -25,4 +25,4 @@ The diagnostic buffer stays in memory. Choose a writable personal destination fo
 
 ## Packaging from source
 
-With Python 3.9+ and the .NET 10 SDK, run `python3 tools/package-windows.py` from the repository root. The script publishes to fresh staging, checks both runtime manifests, x64 executables, WPF and desktop WinRT dependencies, and compares extracted bytes before replacing `artifacts/PadX-7C-win-x64.zip`. It includes localizations, the license and these guides. Run the [native checks](windows-7c.md) before distribution. This milestone does not provide an installer or uninstaller.
+With Python 3.9+ and the .NET 10 SDK, run `python3 tools/package-windows.py` from the repository root. The current script builds the [7D setup and portable fallback](setup.md). It publishes to fresh staging, checks both runtime manifests, x64 executables, WPF and desktop WinRT dependencies, and compares extracted bytes before replacing `artifacts/PadX-7D-win-x64.zip`. It includes localizations, the license and these guides. Run the [native checks](windows-7c.md) before distribution. This milestone does not provide an installer or uninstaller.

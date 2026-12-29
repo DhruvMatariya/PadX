@@ -12,6 +12,8 @@ See the [7A audit and reproducible synthetic measurements](doc/performance-audit
 
 ## Installation and upgrades
 
+For the unsigned 7D release candidate, see [Windows setup, upgrade and removal](doc/setup.md) and the [integrated acceptance checklist](doc/windows-7d.md). Build the installer and portable fallback with `python3 tools/package-windows.py`.
+
 Extract the complete Windows x64 ZIP and launch `PadX.App.exe`. Exit any older copy from the tray first. See [installation and packaging](doc/installation-and-upgrades.md), [configuration compatibility and recovery](doc/configuration-compatibility.md) and the [Windows 7C checklist](doc/windows-7c.md).
 
 ## Getting started
