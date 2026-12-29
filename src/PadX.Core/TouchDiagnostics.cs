@@ -12,8 +12,16 @@ public sealed record TouchDiagnostics(DateTimeOffset Time, bool Connected, strin
 public sealed class TouchHistory
 {
     public const int Capacity = 32;
-    private readonly Channel<DiagnosticEvent> events = Channel.CreateBounded<DiagnosticEvent>(
-        new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.DropOldest });
+    private readonly Channel<DiagnosticEvent> events;
+    private long dropped;
+    public long Dropped => Interlocked.Read(ref dropped);
+
+    public TouchHistory()
+    {
+        events = Channel.CreateBounded<DiagnosticEvent>(
+            new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.DropOldest },
+            _ => Interlocked.Increment(ref dropped));
+    }
 
     public void Add(string message) => events.Writer.TryWrite(new(DateTimeOffset.UtcNow, message));
 

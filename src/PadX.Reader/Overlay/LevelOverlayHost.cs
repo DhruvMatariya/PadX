@@ -12,6 +12,7 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
     private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Dispatcher? dispatcher;
     private Action? redraw;
+    public PerformanceSample? Metrics { get; set; }
     private bool started;
     private bool disposed;
 
@@ -80,10 +81,16 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
                 var (value, remaining) = buffer.Read();
                 if (value is not { } level)
                 {
+                    if (window?.IsVisible == true) Metrics?.Hidden();
                     window?.Hide();
                     return;
                 }
-                window ??= new LevelOverlayWindow();
+                if (window == null)
+                {
+                    window = new LevelOverlayWindow();
+                    Metrics?.Created();
+                }
+                Metrics?.Updated();
                 window.ShowLevel(level, remaining);
                 timer.Interval = remaining;
                 timer.Start();
@@ -94,6 +101,7 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
             {
                 timer.Stop();
                 window?.Close();
+                if (window != null) Metrics?.Closed();
                 window = null;
             };
 

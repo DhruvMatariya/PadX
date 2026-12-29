@@ -6,6 +6,10 @@ The [architecture plan](doc/plan.md) describes the intended features and impleme
 
 On Windows, `control` loads v2 profiles from `%APPDATA%\PadX\configuration.v2.json`. If the store is missing or unusable, the reader reports the path and uses its built-in edge controls in memory. `control --config settings.json` remains the explicit version 1 path. [Configuration execution and startup](doc/plan.md#milestone-5c--configuration-driven-gesture-execution)
 
+## Performance verification
+
+See the [7A audit and reproducible synthetic measurements](doc/performance-audit.md) and the [Windows laptop test guide](doc/windows-7a.md). Set `PADX_PERF=1` before launching a fresh desktop to enable local Reader timing summaries. Normal launches have sampling disabled.
+
 ## Getting started
 
 On Dashboard, expand **Get started** to return to setup at any time. Start Reader and check for **Touchpad connected**. Use the default layout or pick an installed app, save a profile, and open **Configure gestures**. Choose a zone, swipe direction, action and operation, then **Apply and Save**. Open **Test Touchpad** to see finger IDs, positions, trails, current zones and recent activity. Skip or finish setup to remember your preference. Setup uses its own local marker and never creates or resets your gesture settings.

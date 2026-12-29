@@ -278,6 +278,31 @@ public sealed class ReaderProcessManagerTests
         }
     }
 
+    [Fact]
+    public async Task RepeatedRestartsDisposeExactlyOneChildBeforeLaunchingAnother()
+    {
+        var children = new List<Child>();
+        await using var manager = New(() => "reader", _ =>
+        {
+            if (children.LastOrDefault() is { Disposed: false })
+                throw new InvalidOperationException("Previous child still alive");
+            var child = new Child();
+            child.MarkReady();
+            children.Add(child);
+            return child;
+        });
+        await manager.StartAsync();
+        for (int i = 0; i < 100; i++) await manager.RestartAsync();
+        await manager.StopAsync();
+        Assert.Equal(101, children.Count);
+        Assert.All(children, child =>
+        {
+            Assert.True(child.Disposed);
+            Assert.Equal(1, child.StopRequests);
+            Assert.Equal(0, child.Kills);
+        });
+    }
+
     private static ReaderProcessManager New(Func<string?> find, Func<string, IReaderChild> launch) =>
         new(find, launch, Limit, Limit);
 

@@ -10,14 +10,19 @@ namespace PadX.Input;
 public sealed unsafe class RawTouchpadReader
 {
     private readonly Action<CaptureEvent> emit;
+    private readonly bool includeRaw;
     private readonly Dictionary<nint, DeviceState> devices = [];
     private readonly WindowProc windowProc;
     private ExceptionDispatchInfo? fatal;
     private int nextDeviceId;
+    private int packetReports;
+    public Action<long, int>? InputMeasured { get; init; }
 
     /// <param name="emit">Called synchronously on the window thread for capture events.</param>
-    public RawTouchpadReader(Action<CaptureEvent> emit)
+    /// <param name="includeRaw">Keep raw packet records for capture and replay. Live control needs only decoded events.</param>
+    public RawTouchpadReader(Action<CaptureEvent> emit, bool includeRaw = true)
     {
+        this.includeRaw = includeRaw;
         this.emit = emit;
         windowProc = OnMessage;
     }
@@ -100,7 +105,10 @@ public sealed unsafe class RawTouchpadReader
         {
             if (message == InputMessage)
             {
+                var started = InputMeasured == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+                packetReports = 0;
                 HandleInput(lParam, DateTimeOffset.UtcNow);
+                InputMeasured?.Invoke(System.Diagnostics.Stopwatch.GetTimestamp() - started, packetReports);
             }
             else if (message == DeviceChange)
             {
@@ -303,12 +311,14 @@ public sealed unsafe class RawTouchpadReader
                 if (length == 0 || count == 0 || (ulong)length * count > header->Size - headerSize - 8)
                     throw new InvalidDataException($"Invalid RAWHID dimensions: {count} reports of {length} bytes.");
 
+                packetReports = (int)count;
                 var reports = new ReadOnlySpan<byte>(hid + 2, (int)(length * count));
                 for (var index = 0; index < count; index++)
                 {
                     var report = reports.Slice(index * (int)length, (int)length).ToArray();
-                    emit(new CaptureEvent("raw", timestamp, state.Id,
-                        Report: new RawHidReport(index, (int)count, (int)length, report)));
+                    if (includeRaw)
+                        emit(new CaptureEvent("raw", timestamp, state.Id,
+                            Report: new RawHidReport(index, (int)count, (int)length, report)));
                     if (state.Reader?.Process(timestamp, report) is { } frame)
                         emit(new CaptureEvent("frame", frame.Timestamp, state.Id, Frame: frame));
                 }

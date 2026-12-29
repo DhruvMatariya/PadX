@@ -76,11 +76,12 @@ try
         {
             CaptureLog.Write(output, new CaptureEvent("capture", DateTimeOffset.UtcNow, Version: CaptureLog.Version));
             Console.WriteLine($"Capturing Precision Touchpad input to {path}. Press Ctrl+C to stop.");
-            var reader = new PadX.Input.RawTouchpadReader(entry =>
+            await using var capture = new BufferedOutput<CaptureEvent>(2048, entry =>
             {
                 CaptureLog.Write(output, entry);
                 Print(entry);
-            });
+            }, cancellation);
+            var reader = new PadX.Input.RawTouchpadReader(capture.Post);
             reader.Run(cancellation.Token);
         }
         finally

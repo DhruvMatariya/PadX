@@ -465,6 +465,28 @@ public sealed class ConfigurationExecutionTests
         }
     }
 
+    [Fact]
+    public async Task RepeatedLiveEditsKeepTheLandingActionUntilLift()
+    {
+        var hardware = new Hardware();
+        await using var runner = hardware.CreateRunner();
+        var volume = PadXConfiguration.CreateDefault();
+        var brightness = RightBindings(new GestureBinding(GestureKind.Slide, new ActionConfig("brightness")));
+        var engine = new PadXEngine(volume, runner);
+        for (var i = 0; i < 100; i++)
+        {
+            int t = i * 100;
+            engine.ProcessFrame(Frame(t, .9, .6));
+            engine.ApplyConfiguration(i % 2 == 0 ? brightness : volume);
+            engine.ProcessFrame(Frame(t + 20, .9, .55));
+            engine.ProcessFrame(Frame(t + 30, .9, .53));
+            engine.ProcessFrame(Frame(t + 40, .9, .53, false));
+            Assert.Equal((i % 2 == 0 ? "volume" : "brightness", 60), await hardware.NextWrite());
+        }
+        engine.Shutdown();
+        Assert.Equal(0, runner.RejectedActions);
+    }
+
     private static PadXConfiguration RightBindings(params GestureBinding[] bindings)
     {
         var defaults = PadXConfiguration.CreateDefault();

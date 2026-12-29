@@ -1,4 +1,6 @@
 #if WINDOWS
+using System.Diagnostics;
+using PadX.Reader;
 using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -13,6 +15,7 @@ internal sealed class DiagnosticPublisher : IAsyncDisposable
     private readonly HashSet<string> devices = [];
     private readonly CancellationTokenSource stop = new();
     private readonly Task worker;
+    private readonly PerformanceSample? metrics;
     private volatile bool connected;
     private sealed record Sample(ContactFrame Frame, ProfileConfiguration? Profile);
     private volatile Sample? latest;
@@ -25,8 +28,9 @@ internal sealed class DiagnosticPublisher : IAsyncDisposable
     private string? lastCancellation;
     private int reported;
 
-    public DiagnosticPublisher(PadXEngine engine, SlideActionRunner runner, TouchHistory history)
+    public DiagnosticPublisher(PadXEngine engine, SlideActionRunner runner, TouchHistory history, PerformanceSample? metrics)
     {
+        this.metrics = metrics;
         this.engine = engine;
         this.runner = runner;
         this.history = history;
@@ -126,38 +130,55 @@ internal sealed class DiagnosticPublisher : IAsyncDisposable
         if (string.IsNullOrEmpty(name))
             return;
         var token = stop.Token;
-        try
+        bool warned = false;
+        while (!token.IsCancellationRequested)
         {
-            using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-            await pipe.ConnectAsync(5000, token);
-            using var writer = new StreamWriter(pipe) { AutoFlush = true };
-            var activePeriod = TimeSpan.FromMilliseconds(33);
-            var hiddenPeriod = TimeSpan.FromMilliseconds(500);
-            using var timer = new PeriodicTimer(activePeriod);
-            var reply = new byte[1];
-            while (await timer.WaitForNextTickAsync(token))
+            try { await SendAsync(name, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (Exception)
             {
-                var sample = latest;
-                var now = DateTimeOffset.UtcNow;
-                var profile = engine.CurrentProfile();
-                var fingers = sample == null || now - sample.Frame.Timestamp > TimeSpan.FromMilliseconds(500)
-                    ? [] : sample.Frame.Contacts.Where(c => c.IsTipDown && double.IsFinite(c.X) && double.IsFinite(c.Y))
-                        .Select(c => new DiagnosticFinger(c.Id, c.X, c.Y,
-                            sample.Profile?.FindLandingZone(c.X, c.Y)?.DisplayName ?? "Outside zones")).ToArray();
-                var packet = new TouchDiagnostics(now, connected, profile?.DisplayName ?? "Default", fingers, recognition,
-                    landing, assignment, engine.PreviewReady, history.Drain());
-                await writer.WriteLineAsync(JsonSerializer.Serialize(packet).AsMemory(), token);
-                if (await pipe.ReadAsync(reply, token).AsTask().WaitAsync(TimeSpan.FromSeconds(4), token) == 0)
-                    break;
-                engine.RequestPreview(reply[0] == 1);
-                // Keep the diagnostic connection alive at low cost while the shell is hidden.
-                var period = reply[0] == 2 ? hiddenPeriod : activePeriod;
-                if (timer.Period != period) timer.Period = period;
+                if (!warned) history.Add("Touch diagnostics interrupted. Reconnecting.");
+                warned = true;
             }
+            finally { engine.RequestPreview(false); }
+            try { await Task.Delay(500, token); }
+            catch (OperationCanceledException) { break; }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception error) { Console.Error.WriteLine("Touch diagnostics stopped: " + error.Message); }
-        finally { engine.RequestPreview(false); }
+    }
+
+    private async Task SendAsync(string name, CancellationToken token)
+    {
+        using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await pipe.ConnectAsync(5000, token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var activePeriod = TimeSpan.FromMilliseconds(33);
+        var hiddenPeriod = TimeSpan.FromMilliseconds(500);
+        using var timer = new PeriodicTimer(activePeriod);
+        var reply = new byte[1];
+        while (await timer.WaitForNextTickAsync(token))
+        {
+            var sample = latest;
+            var now = DateTimeOffset.UtcNow;
+            var profile = engine.CurrentProfile();
+            var fingers = sample == null || now - sample.Frame.Timestamp > TimeSpan.FromMilliseconds(500)
+                ? [] : sample.Frame.Contacts.Where(c => c.IsTipDown && double.IsFinite(c.X) && double.IsFinite(c.Y))
+                    .Select(c => new DiagnosticFinger(c.Id, c.X, c.Y,
+                        sample.Profile?.FindLandingZone(c.X, c.Y)?.DisplayName ?? "Outside zones")).ToArray();
+            var packet = new TouchDiagnostics(now, connected, profile?.DisplayName ?? "Default", fingers, recognition,
+                landing, assignment, engine.PreviewReady, history.Drain());
+            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            var line = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(packet) + "\n");
+            var start = metrics == null ? 0 : Stopwatch.GetTimestamp();
+            await pipe.WriteAsync(line, timeout.Token);
+            if (await pipe.ReadAsync(reply, timeout.Token) == 0)
+                break;
+            metrics?.Reply(Stopwatch.GetTimestamp() - start);
+            engine.RequestPreview(reply[0] == 1);
+            // Keep the diagnostic connection alive at low cost while the shell is hidden.
+            var period = reply[0] == 2 ? hiddenPeriod : activePeriod;
+            if (timer.Period != period) timer.Period = period;
+        }
     }
 
     public async ValueTask DisposeAsync()

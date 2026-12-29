@@ -6,6 +6,7 @@ using PadX.Core;
 using PadX.Core.Configuration;
 using PadX.Input;
 using PadX.Input.Processing;
+using PadX.Reader;
 using PadX.Reader.Overlay;
 
 internal static class LiveSlideControl
@@ -21,17 +22,24 @@ internal static class LiveSlideControl
         var version1 = path is null ? null : ReadConfig(path);
         var managed = parentStopping.CanBeCanceled;
         var version2 = path is null ? await LoadVersion2Async(managed) : null;
-        await using var cursorLock = new WindowsCursorLock(Console.Error.WriteLine);
-        await using var overlay = new LevelOverlayHost(Console.Error.WriteLine);
+        // Only optional output goes through this queue. Never shed readiness or control replies.
+        await using var logs = new BufferedOutput<Action>(256, write => write());
+        void Info(string message) => logs.Post(() => Console.WriteLine(message));
+        void Error(string message) => logs.Post(() => Console.Error.WriteLine(message));
+        await using var cursorLock = new WindowsCursorLock(Error);
+        await using var overlay = new LevelOverlayHost(Error);
         var history = new TouchHistory();
         using var shutter = new ScreenshotSound { Enabled = version2?.Global.ScreenshotSoundEnabled == true };
-        await using var runner = new SlideActionRunner(WindowsLevelControls.CreateRegistry(Console.WriteLine),
-            error => { history.Add("Action failed · " + error.Message); Console.Error.WriteLine(error.Message); }, Console.Error.WriteLine, cursorLock, overlay.Publish)
+        await using var runner = new SlideActionRunner(WindowsLevelControls.CreateRegistry(Info),
+            error => { history.Add("Action failed · " + error.Message); Error(error.Message); }, Error, cursorLock, overlay.Publish)
         { GestureActions = new WindowsGestureActions(history, shutter) };
         await using var foreground = managed || version2?.ApplicationProfiles.Any(profile => profile.Enabled) == true
-            ? new WindowsForegroundApplication(Console.Error.WriteLine) : null;
+            ? new WindowsForegroundApplication(Error) : null;
         var engine = version1 is not null ? new PadXEngine(version1, runner) : new PadXEngine(version2!, runner, foreground);
-        await using var diagnostics = managed ? new DiagnosticPublisher(engine, runner, history) : null;
+        using var metrics = managed && Environment.GetEnvironmentVariable("PADX_PERF") == "1"
+            ? new PerformanceSample(runner, history, () => logs.Dropped, Info) : null;
+        overlay.Metrics = metrics;
+        await using var diagnostics = managed ? new DiagnosticPublisher(engine, runner, history, metrics) : null;
         engine.SetPaused(paused);
         if (practice)
             engine.SetPracticeMode(true);
@@ -54,10 +62,10 @@ internal static class LiveSlideControl
                     ? $" [{profileId}]" : "";
                 if (action.Type == ActionConfig.ClipboardType)
                 {
-                    Console.WriteLine($"{mode}{profile}: {gesture.ZoneId} {gesture.Direction} → Clipboard History.");
+                    Info($"{mode}{profile}: {gesture.ZoneId} {gesture.Direction} → Clipboard History.");
                     return;
                 }
-                Console.WriteLine($"{mode}{profile}: {gesture.ZoneId} {gesture.Direction} → {action.Type} " +
+                Info($"{mode}{profile}: {gesture.ZoneId} {gesture.Direction} → {action.Type} " +
                     $"(sensitivity {action.Sensitivity?.ToString("G") ?? "default"}, bounds {action.Minimum ?? 0}–{action.Maximum ?? 100}%, " +
                     $"cursor lock {gesture.ResolvedBinding?.LockCursor.ToString() ?? "V1 policy"}).");
             }
@@ -72,11 +80,13 @@ internal static class LiveSlideControl
                     if (source is null)
                     {
                         source = entry.DeviceId;
-                        Console.WriteLine($"Using {source} for slide input.");
+                        Info($"Using {source} for slide input.");
                     }
                     if (source == entry.DeviceId)
                     {
+                        var start = metrics == null ? 0 : Stopwatch.GetTimestamp();
                         engine.ProcessFrame(frame);
+                        metrics?.Frame(Stopwatch.GetTimestamp() - start);
                         diagnostics?.Frame(frame);
                     }
                     break;
@@ -88,7 +98,7 @@ internal static class LiveSlideControl
                         source = null;
                         lastSlide = null;
                     }
-                    print(entry);
+                    logs.Post(() => print(entry));
                     break;
                 case "loss":
                     if (entry.DeviceId is null || source == entry.DeviceId)
@@ -96,20 +106,20 @@ internal static class LiveSlideControl
                         engine.ProcessFrame(null);
                         diagnostics?.Lost();
                     }
-                    print(entry);
+                    logs.Post(() => print(entry));
                     break;
                 case "diagnostic":
                     // The existing HID reader reports malformed and discarded packets here.
                     if (source is not null && source == entry.DeviceId)
                         engine.ReportInputFault();
-                    print(entry);
+                    logs.Post(() => print(entry));
                     break;
                 case "device":
                     diagnostics?.Device(entry.DeviceId, entry.Device?.Layout != null);
-                    print(entry);
+                    logs.Post(() => print(entry));
                     break;
             }
-        });
+        }, includeRaw: false) { InputMeasured = metrics == null ? null : metrics.Input };
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(parentStopping);
         var watchFullscreen = managed || (!paused && (version2?.Global.PauseInFullscreen ?? version1?.PauseInFullscreen) == true);

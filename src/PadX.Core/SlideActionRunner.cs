@@ -8,7 +8,26 @@ public sealed class SlideActionRunner : IAsyncDisposable
 {
     private const int CursorIdleMilliseconds = 250;
     private readonly object gate = new();
-    private readonly Channel<Slide> queue = Channel.CreateUnbounded<Slide>(new() { SingleReader = true });
+    public const int MaximumOutstanding = 32;
+    private readonly Channel<Slide> queue = Channel.CreateBounded<Slide>(
+        new BoundedChannelOptions(MaximumOutstanding) { SingleReader = true });
+    private long rejected;
+    public long RejectedActions => Interlocked.Read(ref rejected);
+    public int OutstandingActions { get { lock (gate) return outstanding.Count; } }
+
+    // Admission and disposal share gate. The count includes the running action,
+    // so a reserved slot always fits and a rejected slide never becomes active.
+    private bool HasCapacity()
+    {
+        if (outstanding.Count < MaximumOutstanding)
+            return true;
+        if (Interlocked.Increment(ref rejected) == 1)
+        {
+            try { diagnostic?.Invoke("Action backlog full. New gestures are skipped until a slot opens."); }
+            catch (Exception) { /* Diagnostics are optional. */ }
+        }
+        return false;
+    }
     private readonly HashSet<Slide> outstanding = [];
     internal LevelActionRegistry Registry { get; }
     private readonly Action<Exception> reportError;
@@ -26,7 +45,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
             return;
         lock (gate)
         {
-            if (disposed)
+            if (disposed || !HasCapacity())
                 return;
             var tap = new Slide((gesture.StartedAt, gesture.ContactId, gesture.ZoneId), gesture.Binding.Actions[0],
                 1, 1, 1, 0, 100, null, diagnostic, LevelFeedback.DefaultSettings);
@@ -72,7 +91,7 @@ public sealed class SlideActionRunner : IAsyncDisposable
                 return;
             }
 
-            if (!startsSlide)
+            if (!startsSlide || !HasCapacity())
                 return;
 
             var binding = gesture.Binding;

@@ -29,6 +29,26 @@ public sealed class LevelFeedbackTests
     }
 
     [Fact]
+    public void RepeatedOverlayBurstsExpireAndDisposeWithoutRetainingTheLastLevel()
+    {
+        var clock = new TestClock();
+        for (var session = 0; session < 100; session++)
+        {
+            using var buffer = new LevelFeedbackBuffer(TimeSpan.FromSeconds(1), clock);
+            for (var cycle = 0; cycle < 10; cycle++)
+            {
+                for (int value = 0; value <= 100; value++)
+                    Assert.Equal(value == 0, buffer.Publish(new("volume", value)));
+                Assert.Equal(100, buffer.Read().Feedback?.Percent);
+                clock.Advance(1001);
+                Assert.Null(buffer.Read().Feedback);
+            }
+            buffer.Dispose();
+            Assert.False(buffer.Publish(new("brightness", 1)));
+        }
+    }
+
+    [Fact]
     public void ShutdownDiscardsPendingFeedbackAndRejectsUpdates()
     {
         using var state = new LevelFeedbackBuffer(TimeSpan.FromSeconds(1));

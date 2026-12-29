@@ -75,8 +75,10 @@ internal sealed class WindowsGestureActions(TouchHistory history, ScreenshotSoun
 
         public async Task Exchange(string command, CancellationToken cancellation)
         {
-            await writer.WriteLineAsync(command.AsMemory(), cancellation);
-            if (await reader.ReadLineAsync(cancellation).AsTask().WaitAsync(TimeSpan.FromSeconds(6), cancellation) != "OK")
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            deadline.CancelAfter(TimeSpan.FromSeconds(6));
+            await writer.WriteLineAsync(command.AsMemory(), deadline.Token);
+            if (await reader.ReadLineAsync(deadline.Token) != "OK")
                 throw new InvalidOperationException("Clipboard History unavailable. Check the PadX notice.");
         }
 

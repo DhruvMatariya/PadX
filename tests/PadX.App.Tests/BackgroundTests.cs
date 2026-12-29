@@ -119,6 +119,27 @@ public sealed class BackgroundTests
     }
 
     [Fact]
+    public async Task TrayCyclesKeepTheSameReaderAndSubscriptionsUntilShutdown()
+    {
+        await using var host = new Host();
+        host.Session.ShowInitial(false);
+        for (int i = 0; i < 200; i++)
+        {
+            Assert.True(host.Session.HideOnClose());
+            Assert.False(host.Visible);
+            host.Tray.Click(TrayAction.Open);
+            Assert.True(host.Visible);
+            host.Reader.Publish(new(ReaderState.Running, i.ToString()));
+            Assert.Equal(host.Reader.Status, host.Tray.Status);
+        }
+        Assert.Equal(0, host.Reader.Restarts);
+        host.Session.Dispose();
+        var last = host.Tray.Status;
+        host.Reader.Publish(new(ReaderState.Stopped, ""));
+        Assert.Same(last, host.Tray.Status);
+    }
+
+    [Fact]
     public async Task PreferencesPersistThroughTheSettingsSavePath()
     {
         await using var host = new Host();

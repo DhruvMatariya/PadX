@@ -70,12 +70,14 @@ internal sealed class WindowsClipboardHost : IDisposable
     private ClipboardPanel? panel;
     private DispatcherTimer? dismiss;
     private bool reviewing;
+    private Window? notice;
+    private readonly Task worker;
 
     public WindowsClipboardHost(ProcessStartInfo start)
     {
         dispatcher = Application.Current.Dispatcher;
         start.Environment["PADX_CLIPBOARD_PIPE"] = name;
-        _ = Task.Run(ServeAsync);
+        worker = Task.Run(ServeAsync);
     }
 
     private async Task ServeAsync()
@@ -163,8 +165,9 @@ internal sealed class WindowsClipboardHost : IDisposable
         if (!overlay.IsMouseOver) dismiss!.Start();
     }
 
-    private static void Notice(HistoryResult status)
+    private void Notice(HistoryResult status)
     {
+        this.notice?.Close();
         var message = status switch
         {
             HistoryResult.Disabled => "Turn on Clipboard history in Windows Settings.",
@@ -176,9 +179,14 @@ internal sealed class WindowsClipboardHost : IDisposable
         };
         var content = new ClipboardPanel();
         content.ShowNotice(message);
-        var notice = Card(content);
+        var notice = this.notice = Card(content);
         notice.Show();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        notice.Closed += (_, _) =>
+        {
+            timer.Stop();
+            this.notice = null;
+        };
         notice.MouseEnter += (_, _) => timer.Stop();
         notice.MouseLeave += (_, _) => timer.Start();
         timer.Tick += (_, _) => { timer.Stop(); notice.Close(); };
@@ -196,10 +204,12 @@ internal sealed class WindowsClipboardHost : IDisposable
     public void Dispose()
     {
         stopping.Cancel();
+        _ = worker.ContinueWith(_ => stopping.Dispose(), TaskScheduler.Default);
         dispatcher.InvokeAsync(() =>
         {
             Hide();
             overlay?.Close();
+            notice?.Close();
         });
     }
 }

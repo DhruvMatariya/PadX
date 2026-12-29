@@ -100,7 +100,7 @@ public sealed class TouchpadReportReader
             {
                 var finger = report.Fingers[i];
                 var id = (int)finger.Id.ReadValue(bytes, read);
-                if (!pending.Ids.Add(id))
+                if (!pending.AddId(id))
                 {
                     throw new InvalidDataException($"Duplicate contact ID {id} in one frame.");
                 }
@@ -142,6 +142,18 @@ public sealed class TouchpadReportReader
     private sealed record PendingFrame(DateTimeOffset Timestamp, long ScanTime, int Count)
     {
         public List<Contact> Contacts { get; } = [];
-        public HashSet<int> Ids { get; } = [];
+        private ulong ids;
+        private HashSet<int>? largerIds;
+
+        public bool AddId(int id)
+        {
+            if ((uint)id >= 64)
+                return (largerIds ??= []).Add(id);
+            ulong bit = 1UL << id;
+            if ((ids & bit) != 0)
+                return false;
+            ids |= bit;
+            return true;
+        }
     }
 }

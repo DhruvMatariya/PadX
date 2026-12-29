@@ -6,7 +6,11 @@ public sealed class GestureRecognizer
 {
     private readonly Zone[] zones;
     private readonly GestureThresholds thresholds;
+    // The recognizer consumes frames serially. Keep the previous IDs intact until
+    // validation and landing selection finish, then recycle their storage.
     private HashSet<int> previousDownIds = [];
+    private HashSet<int> downIds = [];
+    private readonly HashSet<int> confidentIds = [];
     private TrackedGesture? active;
     private PendingTap? pendingTap;
     private bool waitForRelease;
@@ -72,8 +76,8 @@ public sealed class GestureRecognizer
             return [];
         }
 
-        var downIds = new HashSet<int>();
-        var confidentIds = new HashSet<int>();
+        downIds.Clear();
+        confidentIds.Clear();
         var downCount = 0;
         Contact? down = null;
         Contact? release = null;
@@ -136,7 +140,7 @@ public sealed class GestureRecognizer
             Start(landing, now, context?.Profile ?? profile, context?.Zones ?? zones, events);
         }
 
-        previousDownIds = downIds;
+        (previousDownIds, downIds) = (downIds, previousDownIds);
         return events;
     }
 
