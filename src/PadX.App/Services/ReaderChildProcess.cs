@@ -3,7 +3,7 @@ using PadX.Core.Configuration;
 
 namespace PadX.App.Services;
 
-internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IReaderConfigurationChannel
+internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IReaderConfigurationChannel, IReaderPauseChannel
 {
     private readonly Process process;
     private readonly IDisposable? touchPipe;
@@ -13,8 +13,10 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
     private string? lastError;
     private string? loadedRevision;
     private string? pauseReason;
-    private PendingReload? pending;
-    private sealed record PendingReload(Guid Id, string Revision, TaskCompletionSource<string> Reply);
+    private PendingCommand? pending;
+    public bool ManuallyPaused { get; private set; }
+    public bool PracticeMode { get; private set; }
+    private sealed record PendingCommand(Guid Id, string Revision, TaskCompletionSource<string> Reply);
     public Task Ready => ready.Task;
     public Task<int> Exit { get; }
     public string? LastError => Volatile.Read(ref lastError);
@@ -22,7 +24,7 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
     public string? PauseReason => Volatile.Read(ref pauseReason);
     public event Action? RuntimeChanged;
 
-    public ReaderChildProcess(string executable, ReaderDiagnosticBuffer diagnostics, TouchMonitor? monitor = null)
+    public ReaderChildProcess(string executable, ReaderDiagnosticBuffer diagnostics, TouchMonitor? monitor = null, bool paused = false)
     {
         this.diagnostics = diagnostics;
         var start = new ProcessStartInfo(executable)
@@ -35,6 +37,8 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
             CreateNoWindow = true
         };
         start.ArgumentList.Add("desktop-control-v1");
+        if (paused)
+            start.ArgumentList.Add("--paused");
         try { touchPipe = monitor?.Attach(start); }
         catch (Exception error) { diagnostics.Append("desktop", "Touch diagnostics unavailable. " + error.Message); }
 #if WINDOWS
@@ -64,6 +68,22 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
                         Volatile.Write(ref loadedRevision, revision);
                     request.Reply.TrySetResult(code);
                 }
+            }
+            else if (ReaderConfigurationProtocol.TryReadModes(line, out var requestId, out var practice, out var reason))
+            {
+                ManuallyPaused = reason == "MANUAL";
+                PracticeMode = practice;
+                Volatile.Write(ref pauseReason, reason switch
+                {
+                    "MANUAL" => "Gestures paused manually.",
+                    "UNAVAILABLE" => "Fullscreen detection is unavailable.",
+                    "FULLSCREEN" => "Paused for fullscreen. A gesture already in progress can finish.",
+                    "PRACTICE" => "Practice mode. Gestures cannot change hardware levels.",
+                    _ => null
+                });
+                RuntimeChanged?.Invoke();
+                if (Volatile.Read(ref pending) is { Revision: "" } command && command.Id == requestId)
+                    command.Reply.TrySetResult("OK");
             }
             else if (line.StartsWith(config, StringComparison.Ordinal))
             {
@@ -95,20 +115,26 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
         return process.ExitCode;
     }
 
-    public async Task<string> ReloadAsync(string revision, CancellationToken cancellationToken)
+    public Task<string> ReloadAsync(string revision, CancellationToken cancellationToken) =>
+        SendAsync(revision, id => ReaderConfigurationProtocol.Reload(id, revision), cancellationToken);
+
+    public Task SetPausedAsync(bool paused, CancellationToken token) =>
+        SendAsync("", id => ReaderConfigurationProtocol.Pause(id, paused), token);
+
+    private async Task<string> SendAsync(string revision, Func<Guid, string> message, CancellationToken cancellationToken)
     {
-        var request = new PendingReload(Guid.NewGuid(), revision,
+        var request = new PendingCommand(Guid.NewGuid(), revision,
             new(TaskCreationOptions.RunContinuationsAsynchronously));
         if (Interlocked.CompareExchange(ref pending, request, null) is not null)
-            throw new InvalidOperationException("Reader already has a pending configuration request.");
+            throw new InvalidOperationException("Reader already has a pending command.");
         try
         {
-            await process.StandardInput.WriteLineAsync(ReaderConfigurationProtocol.Reload(request.Id, revision).AsMemory(),
+            await process.StandardInput.WriteLineAsync(message(request.Id).AsMemory(),
                 cancellationToken).ConfigureAwait(false);
             await process.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
             var completed = await Task.WhenAny(request.Reply.Task, Exit).WaitAsync(cancellationToken).ConfigureAwait(false);
             if (completed == Exit)
-                throw new IOException("Reader exited before acknowledging the configuration.");
+                throw new IOException("Reader exited before acknowledging the command.");
             return await request.Reply.Task.ConfigureAwait(false);
         }
         finally { Interlocked.CompareExchange(ref pending, null, request); }

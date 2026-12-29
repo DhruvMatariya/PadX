@@ -85,6 +85,10 @@
         "clipboardHistoryEnabled": { "type": "boolean", "default": false },
         "startInPracticeMode": { "type": "boolean", "default": false },
         "disableReaderAutoStart": { "type": "boolean", "default": false },
+        "startWithWindows": { "type": "boolean", "default": false },
+        "exitOnClose": { "type": "boolean", "default": false },
+        "disableReaderRecovery": { "type": "boolean", "default": false },
+        "hideTrayStatus": { "type": "boolean", "default": false },
         "startMinimized": { "type": "boolean", "default": false },
         "cursorLock": {
           "type": "object",

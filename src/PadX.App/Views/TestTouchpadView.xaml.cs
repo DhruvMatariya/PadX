@@ -16,6 +16,7 @@ public partial class TestTouchpadView : UserControl
     public TestTouchpadView()
     {
         InitializeComponent();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) EndTest(); };
         Unloaded += (_, _) => EndTest();
     }
 

@@ -33,8 +33,11 @@ internal static class DesktopServices
         services.AddSingleton<ReaderDiagnosticBuffer>();
         services.AddSingleton<IReaderProcessManager>(provider => new ReaderProcessManager(
             () => ReaderProcessManager.Locate(AppContext.BaseDirectory, File.Exists),
-            path => new ReaderChildProcess(path, provider.GetRequiredService<ReaderDiagnosticBuffer>(), provider.GetRequiredService<TouchMonitor>()),
-            TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5)));
+            (path, paused) => new ReaderChildProcess(path, provider.GetRequiredService<ReaderDiagnosticBuffer>(),
+                provider.GetRequiredService<TouchMonitor>(), paused),
+            TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5),
+            () => !provider.GetRequiredService<IPadXConfigurationManager>().GetCurrent().Global.DisableReaderRecovery,
+            provider.GetRequiredService<ReaderDiagnosticBuffer>()));
         services.AddSingleton<ReaderControlsViewModel>();
         services.AddSingleton<ConfigurationApplication>();
         services.AddSingleton<IZoneEditorConfirmation, WpfZoneEditorConfirmation>();
@@ -45,6 +48,7 @@ internal static class DesktopServices
         services.AddSingleton(provider => new PresetStore(Path.Combine(
             Path.GetDirectoryName(provider.GetRequiredService<IConfigurationStorage>().PrimaryPath)!, "Presets"),
             provider.GetRequiredService<IPadXConfigurationManager>()));
+        services.AddSingleton(new StartupRegistration(new WindowsStartupEntry(), Environment.ProcessPath, File.Exists));
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<ShellNavigation>();
         services.AddSingleton(provider => new MainWindow { DataContext = provider.GetRequiredService<ShellNavigation>() });

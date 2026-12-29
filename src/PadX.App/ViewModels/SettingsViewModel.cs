@@ -47,14 +47,42 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool practice;
     [ObservableProperty] private bool startReader;
     [ObservableProperty] private bool startMinimized;
+    [ObservableProperty] private bool closeToTray;
+    [ObservableProperty] private bool recoverReader;
+    [ObservableProperty] private bool showTrayStatus;
+    [ObservableProperty] private bool startWithWindows;
+    [ObservableProperty] private string startupMessage = "Checking Windows registration…";
+    [ObservableProperty] private bool startupMismatch;
+    private readonly StartupRegistration? registration;
+    private readonly SemaphoreSlim startupGate = new(1, 1);
+
+    [RelayCommand]
+    private Task RepairStartupAsync() => CheckStartupAsync(true);
+
+    internal async Task CheckStartupAsync(bool repair)
+    {
+        if (registration == null) return;
+        await startupGate.WaitAsync();
+        try
+        {
+            if (disposed) return;
+            var enabled = manager.GetCurrent().Global.StartWithWindows;
+            var result = await Task.Run(() => registration.Check(enabled, repair));
+            if (disposed) return;
+            StartupMismatch = !result.Matches;
+            StartupMessage = result.Message;
+        }
+        finally { startupGate.Release(); }
+    }
     [ObservableProperty] private bool isDirty;
     [ObservableProperty] private string? message;
     [ObservableProperty] private IReadOnlyList<string> errors = [];
 
     public SettingsViewModel(IPadXConfigurationManager manager, IUiDispatcher dispatcher,
         IZoneEditorConfirmation confirmation, ReaderControlsViewModel? reader = null,
-        ConfigurationApplication? application = null, PresetStore? presets = null)
+        ConfigurationApplication? application = null, PresetStore? presets = null, StartupRegistration? registration = null)
     {
+        this.registration = registration;
         this.presets = presets;
         this.manager = manager;
         this.dispatcher = dispatcher;
@@ -278,7 +306,10 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
                     Message = "Could not save settings. " + result.Message;
                     return;
                 }
+                var changeStartup = applied.Global.StartWithWindows != baseline.Global.StartWithWindows;
                 baseline = applied;
+                if (changeStartup)
+                    await CheckStartupAsync(true);
                 Message = result.Reader?.State == ReaderSyncState.Failed ? result.Message : null;
                 // An edit may have arrived while Reader was synchronizing.
                 if (next == SaveableSettings()) break;
@@ -307,6 +338,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         if (!CanReset() || (IsDirty && !confirmation.Confirm("Reload settings", "Discard unsaved values and reload settings?")))
             return;
         Load(manager.GetCurrent());
+        _ = CheckStartupAsync(false);
         Message = null;
     }
 
@@ -328,7 +360,7 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
             Observe(manager.GetCurrent());
             return;
         }
-        SetFields(PadXConfiguration.CreateDefault().Global);
+        SetFields(PadXConfiguration.CreateDefault().Global with { StartWithWindows = baseline.Global.StartWithWindows });
         Refresh();
         AutoSave = FlushAsync();
     }
@@ -383,6 +415,10 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
         Practice = settings.StartInPracticeMode;
         StartReader = !settings.DisableReaderAutoStart;
         StartMinimized = settings.StartMinimized;
+        CloseToTray = !settings.ExitOnClose;
+        RecoverReader = !settings.DisableReaderRecovery;
+        ShowTrayStatus = !settings.HideTrayStatus;
+        StartWithWindows = settings.StartWithWindows;
         loading = false;
     }
 
@@ -408,6 +444,8 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
             ClipboardHistoryEnabled = ClipboardHistory,
             ScreenshotSoundEnabled = ScreenshotSound,
             PauseInFullscreen = PauseFullscreen, StartInPracticeMode = Practice,
+            ExitOnClose = !CloseToTray, DisableReaderRecovery = !RecoverReader,
+            HideTrayStatus = !ShowTrayStatus, StartWithWindows = StartWithWindows,
             DisableReaderAutoStart = !StartReader, StartMinimized = StartMinimized,
             Feedback = new()
             {
@@ -461,6 +499,14 @@ internal sealed partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnPauseFullscreenChanged(bool value) => Refresh();
     partial void OnPracticeChanged(bool value) => Refresh();
     partial void OnStartReaderChanged(bool value) => Refresh();
+    partial void OnCloseToTrayChanged(bool value) => Refresh();
+    partial void OnRecoverReaderChanged(bool value) => Refresh();
+    partial void OnShowTrayStatusChanged(bool value) => Refresh();
+    partial void OnStartWithWindowsChanged(bool value)
+    {
+        if (!loading) StartupMessage = "Waiting for saved preference and Windows verification…";
+        Refresh();
+    }
     partial void OnStartMinimizedChanged(bool value) => Refresh();
 
     private static bool ParseDouble(string text, out double? result)

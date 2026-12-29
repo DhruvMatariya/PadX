@@ -45,12 +45,12 @@ try
         return 0;
     }
 
-    if (args is ["desktop-control-v1"])
+    if (args is ["desktop-control-v1"] or ["desktop-control-v1", "--paused"])
     {
         if (!Console.IsInputRedirected || !Console.IsOutputRedirected)
             throw new InvalidOperationException("Desktop control requires redirected input and output.");
         using var parent = new CancellationTokenSource();
-        await LiveSlideControl.RunAsync([], entry =>
+        await LiveSlideControl.RunAsync(args[1..], entry =>
         {
             if (entry.Kind == "diagnostic")
                 Console.Error.WriteLine(entry.Message);

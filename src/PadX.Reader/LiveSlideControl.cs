@@ -112,17 +112,17 @@ internal static class LiveSlideControl
         });
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(parentStopping);
-        var watchFullscreen = !paused && (managed || (version2?.Global.PauseInFullscreen ?? version1?.PauseInFullscreen) == true);
-        var fullscreenActive = false;
+        var watchFullscreen = managed || (!paused && (version2?.Global.PauseInFullscreen ?? version1?.PauseInFullscreen) == true);
+        bool? fullscreenActive = false;
         var global = version2?.Global;
         var pauseGate = new object();
-        void PublishPause()
+        void PublishPause(Guid request = default)
         {
             if (managed)
-                Console.WriteLine($"PADX-READER/1 PAUSE {(paused ? "MANUAL" :
-                    fullscreenActive && global?.PauseInFullscreen == true ? "FULLSCREEN" :
-                    practice || global?.StartInPracticeMode == true ? "PRACTICE" : "NONE")}");
+                Console.WriteLine(ReaderConfigurationProtocol.Modes(request, paused,
+                    practice || global?.StartInPracticeMode == true, global?.PauseInFullscreen == true && managed ? fullscreenActive : false));
         }
+        PublishPause();
         var fullscreen = watchFullscreen ? WatchFullscreenAsync(engine, managed, active =>
         {
             lock (pauseGate)
@@ -132,7 +132,15 @@ internal static class LiveSlideControl
             }
         }, cancellation.Token) : Task.CompletedTask;
         if (commands is not null)
-            _ = Task.Run(() => ReadCommandsAsync(commands, engine, cancellation, snapshot =>
+            _ = Task.Run(() => ReadCommandsAsync(commands, engine, cancellation, (id, value) =>
+            {
+                lock (pauseGate)
+                {
+                    engine.SetPaused(value);
+                    paused = value;
+                    PublishPause(id);
+                }
+            }, snapshot =>
             {
                 lock (pauseGate)
                 {
@@ -170,7 +178,7 @@ internal static class LiveSlideControl
     }
 
     private static async Task ReadCommandsAsync(TextReader commands, PadXEngine engine,
-        CancellationTokenSource lifetime, Action<PadXConfiguration> activated)
+        CancellationTokenSource lifetime, Action<Guid, bool> setPause, Action<PadXConfiguration> activated)
     {
         try
         {
@@ -179,6 +187,11 @@ internal static class LiveSlideControl
             var service = new ConfigurationService(store);
             while (!token.IsCancellationRequested && await commands.ReadLineAsync(token).ConfigureAwait(false) is { } line)
             {
+                if (ReaderConfigurationProtocol.TryReadPause(line, out var pauseId, out var value))
+                {
+                    setPause(pauseId, value);
+                    continue;
+                }
                 if (!ReaderConfigurationProtocol.TryReadReload(line, out var id, out var revision))
                 {
                     Console.Error.WriteLine("Reader ignored a malformed configuration request.");
@@ -201,7 +214,7 @@ internal static class LiveSlideControl
         }
     }
 
-    private static async Task WatchFullscreenAsync(PadXEngine engine, bool managed, Action<bool> changed, CancellationToken token)
+    private static async Task WatchFullscreenAsync(PadXEngine engine, bool managed, Action<bool?> changed, CancellationToken token)
     {
         try
         {
@@ -219,7 +232,7 @@ internal static class LiveSlideControl
         {
             engine.SetForegroundFullscreen(false);
             if (managed)
-                Console.WriteLine("PADX-READER/1 PAUSE UNAVAILABLE");
+                changed(null);
             Console.Error.WriteLine($"Fullscreen detection stopped: {error.Message}");
         }
     }

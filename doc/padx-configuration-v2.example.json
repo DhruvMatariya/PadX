@@ -3,6 +3,10 @@
   "global": {
     "clipboardHistoryEnabled": true,
     "pauseInFullscreen": true,
+    "startWithWindows": false,
+    "exitOnClose": false,
+    "disableReaderRecovery": false,
+    "hideTrayStatus": false,
     "startInPracticeMode": false,
     "cursorLock": { "enabled": true },
     "feedback": {

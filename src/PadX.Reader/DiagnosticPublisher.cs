@@ -131,7 +131,9 @@ internal sealed class DiagnosticPublisher : IAsyncDisposable
             using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             await pipe.ConnectAsync(5000, token);
             using var writer = new StreamWriter(pipe) { AutoFlush = true };
-            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(33));
+            var activePeriod = TimeSpan.FromMilliseconds(33);
+            var hiddenPeriod = TimeSpan.FromMilliseconds(500);
+            using var timer = new PeriodicTimer(activePeriod);
             var reply = new byte[1];
             while (await timer.WaitForNextTickAsync(token))
             {
@@ -148,6 +150,9 @@ internal sealed class DiagnosticPublisher : IAsyncDisposable
                 if (await pipe.ReadAsync(reply, token).AsTask().WaitAsync(TimeSpan.FromSeconds(4), token) == 0)
                     break;
                 engine.RequestPreview(reply[0] == 1);
+                // Keep the diagnostic connection alive at low cost while the shell is hidden.
+                var period = reply[0] == 2 ? hiddenPeriod : activePeriod;
+                if (timer.Period != period) timer.Period = period;
             }
         }
         catch (OperationCanceledException) { }

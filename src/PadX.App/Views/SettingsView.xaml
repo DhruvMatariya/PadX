@@ -664,6 +664,29 @@
                     <TextBlock Text="Reader and startup" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
                     <Border Style="{StaticResource SettingsRow}">
                         <StackPanel>
+                            <ToggleButton Style="{StaticResource SettingsSwitch}" Click="SaveSwitch" Content="Start PadX with Windows" IsChecked="{Binding StartWithWindows}" />
+                            <TextBlock Text="{Binding StartupMessage}" TextWrapping="Wrap" Style="{StaticResource BodySecondary}" Margin="0,5,0,8" />
+                            <Button Content="Repair startup registration" Command="{Binding RepairStartupCommand}" Style="{StaticResource DarkButton}"
+                                    HorizontalAlignment="Left" Visibility="{Binding StartupMismatch, Converter={StaticResource VisibleWhenTrue}}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SettingsRow}">
+                        <StackPanel>
+                            <ToggleButton Style="{StaticResource SettingsSwitch}" Click="SaveSwitch" Content="When I close PadX, minimize it to the system tray." IsChecked="{Binding CloseToTray}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SettingsRow}">
+                        <StackPanel>
+                            <ToggleButton Style="{StaticResource SettingsSwitch}" Click="SaveSwitch" Content="Automatically recover Reader after unexpected crashes" IsChecked="{Binding RecoverReader}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SettingsRow}">
+                        <StackPanel>
+                            <ToggleButton Style="{StaticResource SettingsSwitch}" Click="SaveSwitch" Content="Show PadX status in the system tray" IsChecked="{Binding ShowTrayStatus}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource SettingsRow}">
+                        <StackPanel>
                             <ToggleButton Style="{StaticResource SettingsSwitch}" Click="SaveSwitch" Content="Start Reader when PadX opens" IsChecked="{Binding StartReader}" />
                         </StackPanel>
                     </Border>

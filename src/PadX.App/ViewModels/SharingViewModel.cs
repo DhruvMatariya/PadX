@@ -160,6 +160,8 @@ internal sealed partial class SharingViewModel(IPadXConfigurationManager manager
             Message = Explain(result);
             return;
         }
+        // Sign-in consent belongs to this installation, including when applying a local preset.
+        config = config with { Global = config.Global with { StartWithWindows = baseline.Global.StartWithWindows } };
         var preview = await Task.Run(() => ConfigurationPreview.Create(name, config));
         expected = baseline;
         proposal = config;
@@ -196,7 +198,7 @@ internal sealed partial class SharingViewModel(IPadXConfigurationManager manager
     private Task ApplyAsync() => RunAsync(async () =>
     {
         if (expected == null || proposal == null || Preview == null) return;
-        if (!dialogs.Confirm("Replace configuration", $"Apply and save “{Preview.Source}”? This replaces all settings, profiles and zones. Unapplied editor drafts may conflict. Startup changes take effect next launch.", "Apply and save"))
+        if (!dialogs.Confirm("Replace configuration", $"Apply and save “{Preview.Source}”? This replaces settings, profiles and zones. Windows sign-in registration stays local. Unapplied editor drafts may conflict. Startup changes take effect next launch.", "Apply and save"))
             return;
         var result = await application.ApplyAsync(proposal, expected, CancellationToken.None);
         Message = result.Message;

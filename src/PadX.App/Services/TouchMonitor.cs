@@ -9,6 +9,7 @@ internal sealed class TouchMonitor(IUiDispatcher dispatcher)
 {
     private long session;
     public volatile bool Preview;
+    public volatile bool Hidden;
     public event Action<TouchDiagnostics?>? Changed;
 
     public IDisposable Attach(ProcessStartInfo start)
@@ -31,6 +32,11 @@ internal sealed class TouchMonitor(IUiDispatcher dispatcher)
             var previous = DateTimeOffset.MinValue;
             while (await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3)) is { } line)
             {
+                if (Hidden)
+                {
+                    await server.WriteAsync(new byte[] { 2 });
+                    continue;
+                }
                 var packet = JsonSerializer.Deserialize<TouchDiagnostics>(line);
                 if (packet != null && packet.Time > previous && DateTimeOffset.UtcNow - packet.Time < TimeSpan.FromSeconds(1))
                 {

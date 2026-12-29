@@ -84,6 +84,18 @@ Settings covers brightness and volume sensitivity, on-screen feedback, cursor lo
 
 With fullscreen auto-pause on, the foreground fullscreen window blocks new gestures. A gesture in progress can finish. Leave fullscreen and lift your finger before starting another gesture. Dashboard displays the pause reason. The desktop confirms the saved configuration revision when Reader starts.
 
+### Run PadX in the background
+
+Extract the full ZIP into a stable folder and run `PadX.App.exe`. In **Settings → Reader and startup**, enable **Start PadX with Windows** for sign-in launch. Leave **Start Reader when PadX opens** on for gestures. Sign-in always starts hidden. **Open PadX minimized** also hides the window on manual launch. A second launch opens the existing window.
+
+Minimize or close the window to keep gestures running. Turn off **When I close PadX, minimize it to the system tray** for exit on X. Double-click the PadX icon (check notification overflow) to restore your window. Single-click opens configured level controls or the window. Right-click for Open PadX, Pause/Resume Gestures, Practice Mode, Restart Reader, Settings and Exit PadX. Turning off tray status hides routine status text while keeping the icon and failure information accessible.
+
+Manual pause lasts across Reader restarts within this desktop session. Resume still respects fullscreen rules. Practice Mode saves through Settings and applies to fresh contacts. Automatic recovery defaults on and tries after 1, 2 and 4 seconds following an unexpected exit. After three unsuccessful attempts use Restart Reader. **Exit PadX** stops both processes and leaves sign-in preferences intact.
+
+Startup uses one per-user Run value. Settings checks registration at launch. After moving the folder, run the new executable and use **Repair startup registration** if prompted. Windows startup policy or Task Manager can still prevent a registered program from running. Disable startup before deleting the ZIP installation. Presets and imports retain local sign-in consent.
+
+See the [Windows background checklist](IMPLEMENTATION_STATUS.md#6k-windows-acceptance-checklist) for verification.
+
 ### Verify live sync on Windows
 
 1. Extract the whole Windows x64 publish output, including `reader/`. Open PadX. At normal, maximized, and minimum widths, visit Dashboard, Zone Editor, Gestures & Actions, Application Profiles, and Settings. Check button and dropdown contrast, dialog readability, tab focus, and that controls stay within the window.
@@ -91,7 +103,7 @@ With fullscreen auto-pause on, the foreground fullscreen window blocks new gestu
 3. In a normal foreground window without a separate application profile, verify default left Up and Down adjust brightness. Assign only **left Up → Volume**, switch zones and back, then Apply and Save. Confirm Reader acknowledges the revision and check in Task Manager that the Reader PID stayed the same. Swipe up and down with fresh contacts. Up must change Windows master volume and Down must still change brightness. Select explicit Unassigned for Up and repeat. Then select Use zone default and repeat. Use Reset Selected Gesture for left Up and confirm the next swipe adjusts brightness with the same Reader PID. Check the right zone separately.
 4. Enable feedback and cursor lock and compare both overlays with the Windows volume and brightness values. Check that the pointer releases on lift and on cancellation.
 5. Enable fullscreen auto-pause and use Apply and Save. In a browser, use F11 to enter and exit fullscreen. New gestures should be suppressed in fullscreen, a slide underway should finish, and fresh contacts should resume after exit. Switch foreground apps and repeat on a second display if available. Check the Dashboard pause reason on a second display without changing focus, or inspect the transition in Reader diagnostics after switching back.
-6. Verify manual Start, Stop, and Restart. Disable automatic Reader start and enable minimized launch, then use Apply and Save. Close PadX and confirm its Reader exits. Reopen and check that PadX starts minimized and Reader stays stopped until started manually. Restore the launch settings after the test.
+6. Verify manual Start, Stop, and Restart. Disable automatic Reader start and enable minimized launch, then use Apply and Save. Choose **Exit PadX** in the tray and confirm its Reader exits. Reopen and check that PadX starts minimized and Reader stays stopped until started manually. Restore the launch settings after the test.
 
 7. Create a profile for a known executable such as `notepad.exe`. Assign left Up to Volume in that profile and keep Brightness in the default. Confirm the revision and unchanged Reader PID, then compare fresh swipes in both foreground applications. Switch the foreground during a held contact and try again after lifting. Disable the profile and confirm the default takes over. Re-enable it, restart Reader from Dashboard, and confirm the saved rule and assignment still work. Delete the test profile after confirming.
 
@@ -123,7 +135,7 @@ dotnet test PadX.sln
 
 [Windows CI](.github/workflows/ci.yml) builds and tests the solution on `windows-latest`. The `PadX-win-x64` artifact downloads as a ZIP containing the self-contained app. Extract the ZIP on Windows and open `PadX.App.exe`.
 
-Keep the `reader` directory alongside the desktop executable. The Dashboard shows **Running** after Reader confirms Windows Raw Input registration. To verify hardware, confirm the right-edge volume and left-edge brightness slides on an actual Precision Touchpad. Stop and restart Reader from the Dashboard, then close PadX and verify that its child Reader exits. The separate reader artifact and CLI are still available.
+Keep the `reader` directory alongside the desktop executable. The Dashboard shows **Running** after Reader confirms Windows Raw Input registration. To verify hardware, confirm the right-edge volume and left-edge brightness slides on an actual Precision Touchpad. Stop and restart Reader from the Dashboard, then choose **Exit PadX** in the tray and verify that its child Reader exits. The separate reader artifact and CLI are still available.
 
 ```powershell
 dotnet publish src/PadX.App/PadX.App.csproj -c Release -f net10.0-windows10.0.19041.0 -r win-x64 --self-contained true -o artifacts/win-x64

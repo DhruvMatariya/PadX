@@ -6,6 +6,8 @@ internal sealed record ReaderSyncResult(ReaderSyncState State, string Detail);
 
 internal sealed record ReaderStatus(ReaderState State, string Detail, int? ExitCode = null)
 {
+    public bool ManuallyPaused { get; init; }
+    public bool PracticeMode { get; init; }
     public string? LoadedRevision { get; init; }
     public string? PauseReason { get; init; }
     public string Label => State == ReaderState.ShuttingDown ? "Shutting down" : State.ToString();
@@ -18,12 +20,21 @@ internal interface IReaderRuntimeInfo
     event Action? RuntimeChanged;
 }
 
+internal interface IReaderPauseChannel
+{
+    bool ManuallyPaused { get; }
+    bool PracticeMode { get; }
+    Task SetPausedAsync(bool paused, CancellationToken token);
+}
+
 internal interface IReaderProcessManager
 {
     ReaderStatus Status { get; }
     event EventHandler<ReaderStatus>? StatusChanged;
     Task StartAsync(CancellationToken cancellationToken = default);
     Task StopAsync();
+    Task SetPausedAsync(bool paused) => throw new NotSupportedException();
+    void BeginShutdown() { }
     Task RestartAsync(CancellationToken cancellationToken = default);
     Task<ReaderSyncResult> SynchronizeAsync(string revision, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ReaderSyncResult(ReaderSyncState.Offline, "Reader will load saved settings at startup."));
@@ -44,9 +55,19 @@ internal interface IReaderChild : IDisposable
 }
 
 internal sealed class ReaderProcessManager(
-    Func<string?> locate, Func<string, IReaderChild> launch, TimeSpan startupLimit, TimeSpan shutdownLimit)
+    Func<string?> locate, Func<string, bool, IReaderChild> launch, TimeSpan startupLimit, TimeSpan shutdownLimit,
+    Func<bool>? recover = null, ReaderDiagnosticBuffer? diagnostics = null, TimeProvider? clock = null)
     : IReaderProcessManager, IAsyncDisposable
 {
+    public ReaderProcessManager(Func<string?> locate, Func<string, IReaderChild> launch,
+        TimeSpan startupLimit, TimeSpan shutdownLimit)
+        : this(locate, (path, _) => launch(path), startupLimit, shutdownLimit) { }
+
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
+    private long readyAt;
+    private int attempts;
+    private bool paused;
+    private CancellationTokenSource? retry;
     private readonly SemaphoreSlim operations = new(1, 1);
     private readonly CancellationTokenSource lifetime = new();
     private IReaderChild? owned;
@@ -57,10 +78,46 @@ internal sealed class ReaderProcessManager(
     public event EventHandler<ReaderStatus>? StatusChanged;
 
     public Task StartAsync(CancellationToken cancellationToken = default) =>
-        RunExclusiveAsync(() => owned is null ? StartCoreAsync(ReaderState.Starting, cancellationToken) : Task.CompletedTask);
+        RunExclusiveAsync(() =>
+        {
+            CancelRetry();
+            return owned is null ? StartCoreAsync(ReaderState.Starting, cancellationToken) : Task.CompletedTask;
+        });
+
+    private readonly object shutdownGate = new();
+    private Task? shutdown;
+
+    public void BeginShutdown()
+    {
+        lock (shutdownGate)
+        {
+            lifetime.Cancel();
+            shutdown ??= Task.Run(ShutdownAsync);
+        }
+    }
+
+    public Task SetPausedAsync(bool value) => RunExclusiveAsync(async () =>
+    {
+        if (owned is not IReaderPauseChannel channel || Status.State != ReaderState.Running)
+            return;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await channel.SetPausedAsync(value, timeout.Token).ConfigureAwait(false);
+            Publish(RunningStatus(owned));
+        }
+        catch (Exception error)
+        {
+            string detail = "Reader did not confirm pause state. " + error.Message;
+            diagnostics?.Append("desktop", detail);
+            Publish(Status with { Detail = detail });
+        }
+    });
 
     public Task StopAsync() => RunExclusiveAsync(async () =>
     {
+        CancelRetry();
         if (owned is not null)
         {
             Publish(new(ReaderState.ShuttingDown, "Stopping Reader…"));
@@ -71,6 +128,7 @@ internal sealed class ReaderProcessManager(
 
     public Task RestartAsync(CancellationToken cancellationToken = default) => RunExclusiveAsync(async () =>
     {
+        CancelRetry();
         cancellationToken.ThrowIfCancellationRequested();
         Publish(new(ReaderState.Restarting, "Restarting Reader with saved configuration…"));
         if (owned is not null)
@@ -83,7 +141,7 @@ internal sealed class ReaderProcessManager(
         await operations.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (disposed || owned is not { } child || child.Exit.IsCompleted || Status.State != ReaderState.Running)
+            if (disposed || lifetime.IsCancellationRequested || owned is not { } child || child.Exit.IsCompleted || Status.State != ReaderState.Running)
                 return new(ReaderSyncState.Offline, "The desktop-owned Reader will load saved settings at startup.");
             if (Status.LoadedRevision == revision)
                 return new(ReaderSyncState.Acknowledged, "Reader acknowledged the saved revision.");
@@ -128,7 +186,7 @@ internal sealed class ReaderProcessManager(
         await operations.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!disposed)
+            if (!disposed && !lifetime.IsCancellationRequested)
                 await Task.Run(operation).ConfigureAwait(false);
         }
         catch (Exception error) { Publish(new(ReaderState.Failed, error.Message)); }
@@ -150,7 +208,8 @@ internal sealed class ReaderProcessManager(
                 return;
             }
 
-            var child = owned = launch(path);
+            token.ThrowIfCancellationRequested();
+            var child = owned = launch(path, paused);
             if (child is IReaderRuntimeInfo runtime)
                 runtime.RuntimeChanged += OnRuntimeChanged;
             await Task.WhenAny(child.Ready, child.Exit).WaitAsync(startupLimit, token).ConfigureAwait(false);
@@ -164,6 +223,7 @@ internal sealed class ReaderProcessManager(
             }
             await child.Ready.ConfigureAwait(false);
             Publish(RunningStatus(child));
+            readyAt = time.GetTimestamp();
             _ = ObserveExitAsync(child);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -191,6 +251,8 @@ internal sealed class ReaderProcessManager(
     private static ReaderStatus RunningStatus(IReaderChild child) =>
         new(ReaderState.Running, "Windows Raw Input registered. Touchpad hardware status is unverified.")
         {
+            ManuallyPaused = (child as IReaderPauseChannel)?.ManuallyPaused == true,
+            PracticeMode = (child as IReaderPauseChannel)?.PracticeMode == true,
             LoadedRevision = (child as IReaderRuntimeInfo)?.LoadedRevision,
             PauseReason = (child as IReaderRuntimeInfo)?.PauseReason
         };
@@ -207,10 +269,67 @@ internal sealed class ReaderProcessManager(
             {
                 var detail = child.LastError ?? error ?? "Reader exited unexpectedly.";
                 CloseChild(child);
-                Publish(new(ReaderState.Failed, detail, code));
+                if (time.GetElapsedTime(readyAt) >= TimeSpan.FromMinutes(1))
+                    attempts = 0;
+                ScheduleRecovery(new(ReaderState.Failed, detail, code));
             }
             return Task.CompletedTask;
         }).ConfigureAwait(false);
+    }
+
+    // Called under operations. Never hold the semaphore during the backoff.
+    private void CancelRetry()
+    {
+        attempts = 0;
+        retry?.Cancel();
+        retry = null;
+    }
+
+    private void ScheduleRecovery(ReaderStatus failure)
+    {
+        if (lifetime.IsCancellationRequested)
+            return;
+        diagnostics?.Append("desktop", $"Reader failed (exit {failure.ExitCode}). {failure.Detail}");
+        if (recover?.Invoke() != true)
+        {
+            Publish(failure);
+            return;
+        }
+        if (attempts >= 3)
+        {
+            Publish(failure with { Detail = "Recovery stopped after three retries. Restart Reader manually. " + failure.Detail });
+            return;
+        }
+        var delay = TimeSpan.FromSeconds(1 << attempts++);
+        var next = failure with { Detail = $"Recovery {attempts}/3 in {delay.TotalSeconds}s. {failure.Detail}" };
+        diagnostics?.Append("desktop", next.Detail);
+        Publish(next);
+        retry = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        _ = RecoverAsync(retry, delay, failure);
+    }
+
+    private async Task RecoverAsync(CancellationTokenSource pending, TimeSpan delay, ReaderStatus failure)
+    {
+        try
+        {
+            await Task.Delay(delay, time, pending.Token).ConfigureAwait(false);
+            await RunExclusiveAsync(async () =>
+            {
+                if (retry != pending || pending.IsCancellationRequested || owned != null)
+                    return;
+                retry = null;
+                if (recover?.Invoke() != true)
+                {
+                    Publish(failure);
+                    return;
+                }
+                await StartCoreAsync(ReaderState.Restarting, pending.Token).ConfigureAwait(false);
+                if (Status.State == ReaderState.Failed && owned == null)
+                    ScheduleRecovery(Status);
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+        finally { pending.Dispose(); }
     }
 
     private async Task StopOwnedAsync()
@@ -248,6 +367,8 @@ internal sealed class ReaderProcessManager(
 
     private void Publish(ReaderStatus next)
     {
+        if (next.State == ReaderState.Running)
+            paused = next.ManuallyPaused;
         Volatile.Write(ref status, next);
         foreach (EventHandler<ReaderStatus> subscriber in StatusChanged?.GetInvocationList() ?? [])
         {
@@ -256,9 +377,14 @@ internal sealed class ReaderProcessManager(
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await lifetime.CancelAsync().ConfigureAwait(false);
+        BeginShutdown();
+        return new ValueTask(shutdown!);
+    }
+
+    private async Task ShutdownAsync()
+    {
         await operations.WaitAsync().ConfigureAwait(false);
         try
         {

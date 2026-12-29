@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using PadX.Actions;
+using PadX.App.Services;
 using PadX.Core;
 using PadX.Core.Configuration;
 using PadX.Presentation;
@@ -10,7 +11,7 @@ using Forms = System.Windows.Forms;
 
 namespace PadX.App.Views;
 
-internal sealed class TrayLevelControls : IDisposable
+internal sealed class TrayLevelControls : IDesktopTray
 {
     private readonly Window owner;
     private readonly IPadXConfigurationManager configuration;
@@ -18,18 +19,72 @@ internal sealed class TrayLevelControls : IDisposable
     private readonly System.Drawing.Icon levelIcon;
     private Window? flyout;
     private bool disposed;
+    private readonly Forms.ContextMenuStrip menu = new();
+    private readonly Forms.ToolStripMenuItem status = new() { Enabled = false };
+    private readonly Forms.ToolStripMenuItem pause, practice, restart;
+    private bool levels;
+    private ReaderStatus currentStatus = new(ReaderState.Stopped, "");
+    private bool busy;
+    public event Action<TrayAction>? Requested;
+
+    private Forms.ToolStripMenuItem Add(string text, TrayAction action)
+    {
+        var item = new Forms.ToolStripMenuItem(text);
+        item.Click += (_, _) => Requested?.Invoke(action);
+        menu.Items.Add(item);
+        return item;
+    }
+
+    public void Update(ReaderStatus current, bool working)
+    {
+        if (disposed) return;
+        currentStatus = current;
+        busy = working;
+        bool running = current.State == ReaderState.Running;
+        bool show = !configuration.GetCurrent().Global.HideTrayStatus;
+        string label = running ? current.PauseReason ?? "Reader running" :
+            current.State == ReaderState.Failed ? "Reader unavailable · " + current.Detail : "Reader " + current.Label;
+        status.Text = label.Length > 80 ? label[..79] + "…" : label;
+        status.Available = show || !running;
+        icon.Text = show ? "PadX · " + status.Text : "PadX";
+        pause.Text = current.ManuallyPaused ? "Resume Gestures" : "Pause Gestures";
+        pause.Enabled = practice.Enabled = running && !working;
+        practice.Checked = running && current.PracticeMode;
+        restart.Enabled = !working && current.State is ReaderState.Running or ReaderState.Failed or ReaderState.Stopped;
+    }
+
+    public void Report(string message)
+    {
+        if (!disposed)
+            icon.ShowBalloonTip(5000, "PadX", message, Forms.ToolTipIcon.Warning);
+    }
 
     public TrayLevelControls(Window owner, IPadXConfigurationManager configuration)
     {
         this.owner = owner;
         this.configuration = configuration;
+        menu.Items.Add(status);
+        Add("Open PadX", TrayAction.Open);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        pause = Add("Pause Gestures", TrayAction.Pause);
+        practice = Add("Practice Mode", TrayAction.Practice);
+        restart = Add("Restart Reader", TrayAction.Restart);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        Add("Settings", TrayAction.Settings);
+        Add("Exit PadX", TrayAction.Exit);
         levelIcon = CreateLevelIcon();
         icon = new Forms.NotifyIcon
         {
             Icon = levelIcon,
-            Text = "PadX volume and brightness"
+            ContextMenuStrip = menu, Text = "PadX", Visible = true
         };
         icon.MouseClick += OnIconClick;
+        icon.MouseDoubleClick += (_, args) =>
+        {
+            if (args.Button != Forms.MouseButtons.Left) return;
+            flyout?.Close();
+            Requested?.Invoke(TrayAction.Open);
+        };
         configuration.ConfigurationChanged += OnConfigurationChanged;
         UpdateIcon(configuration.GetCurrent());
     }
@@ -42,7 +97,8 @@ internal sealed class TrayLevelControls : IDisposable
         if (disposed)
             return;
         var feedback = current.Global.Feedback;
-        icon.Visible = feedback.Enabled && (feedback.VolumeWidget?.InTray == true || feedback.BrightnessWidget?.InTray == true);
+        Update(currentStatus, busy);
+        levels = feedback.Enabled && (feedback.VolumeWidget?.InTray == true || feedback.BrightnessWidget?.InTray == true);
         flyout?.Close();
     }
 
@@ -50,6 +106,11 @@ internal sealed class TrayLevelControls : IDisposable
     {
         if (e.Button != Forms.MouseButtons.Left)
             return;
+        if (!levels)
+        {
+            Requested?.Invoke(TrayAction.Open);
+            return;
+        }
         if (flyout is not null)
         {
             flyout.Close();
@@ -145,7 +206,9 @@ internal sealed class TrayLevelControls : IDisposable
     {
         disposed = true;
         configuration.ConfigurationChanged -= OnConfigurationChanged;
+        icon.Visible = false;
         icon.Dispose();
+        menu.Dispose();
         levelIcon.Dispose();
         flyout?.Close();
     }
