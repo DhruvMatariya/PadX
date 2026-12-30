@@ -12,6 +12,8 @@
     <AssemblyName Condition="'$(Payload)' == ''">PadX-Uninstall</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../src/PadX.App/Resources/PadX.png" LogicalName="PadX.png" />
+    <EmbeddedResource Include="../../src/PadX.App/Resources/PadX.ico" LogicalName="PadX.ico" />
     <AssemblyMetadata Include="PayloadHash" Value="$(PayloadHash)" Condition="'$(Payload)' != ''" />
     <ProjectReference Include="../../src/PadX.Core/PadX.Core.csproj" />
     <Compile Include="../../src/PadX.App/Services/StartupRegistration.cs" Link="StartupRegistration.cs" />

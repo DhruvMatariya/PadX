@@ -132,10 +132,12 @@ def installer(work):
         "-p:Payload=" + str(OUTPUT), "-p:PayloadHash=" + digest(OUTPUT).upper(),
         "-p:RemovalTool=" + str(removal)])
     verify_embedded(setup, removal)
+    removal.replace(OUTPUT.parent / removal.name)
     final = OUTPUT.parent / setup.name
     setup.replace(final)
     checks = OUTPUT.parent / "PadX-7D-SHA256.txt"
-    checks.write_text("".join(f"{digest(path)}  {path.name}\n" for path in (final, OUTPUT)), encoding="ascii")
+    checks.write_text("".join(f"{digest(path)}  {path.name}\n" for path in
+                              (final, OUTPUT, OUTPUT.parent / removal.name)), encoding="ascii")
     print(checks.read_text())
 
 

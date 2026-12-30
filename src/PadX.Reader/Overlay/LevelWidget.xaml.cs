@@ -125,8 +125,12 @@ public partial class LevelWidget : UserControl
         double previous = (double)GetValue(DisplayLevelProperty);
         percent = value;
         bool animate = sameAction && IsVisible && SystemParameters.ClientAreaAnimation;
+        int duration = IsThumbnail ? 310 : actionType == DefaultSlideConfiguration.Brightness ? 65 : 125;
+        if (animate)
+            BeginAnimation(DisplayLevelProperty, Motion(previous, value, duration));
         SetValue(DisplayLevelProperty, (double)value);
-        BeginAnimation(DisplayLevelProperty, animate ? Motion(previous, value, IsThumbnail ? 310 : 125) : null);
+        if (!animate)
+            BeginAnimation(DisplayLevelProperty, null);
         UpdateReadout(animate);
     }
 

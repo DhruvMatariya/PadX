@@ -1,5 +1,6 @@
 #if WINDOWS
 using System.Windows.Threading;
+using System.Windows.Interop;
 using PadX.Core;
 
 namespace PadX.Reader.Overlay;
@@ -16,6 +17,15 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
     private bool started;
     private bool disposed;
 
+    public void WarmUp()
+    {
+        lock (gate)
+        {
+            if (!disposed && !started)
+                Start();
+        }
+    }
+
     public void Publish(LevelFeedback level)
     {
         if (level.ActionType is not (DefaultSlideConfiguration.Brightness or DefaultSlideConfiguration.Volume))
@@ -28,26 +38,29 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
                 return;
 
             if (!started)
-            {
-                started = true;
-                try
-                {
-                    var thread = new Thread(Run) { IsBackground = true, Name = "PadX level overlay" };
-                    thread.SetApartmentState(ApartmentState.STA);
-                    thread.Start();
-                }
-                catch
-                {
-                    disposed = true;
-                    buffer.Dispose();
-                    completion.TrySetResult();
-                    throw;
-                }
-            }
+                Start();
             else if (dispatcher is not null && redraw is not null)
             {
                 dispatcher.BeginInvoke(DispatcherPriority.Render, redraw);
             }
+        }
+    }
+
+    private void Start()
+    {
+        started = true;
+        try
+        {
+            var thread = new Thread(Run) { IsBackground = true, Name = "PadX level overlay" };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+        }
+        catch (Exception ex)
+        {
+            disposed = true;
+            buffer.Dispose();
+            completion.TrySetResult();
+            ReportFailure(ex);
         }
     }
 
@@ -85,13 +98,8 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
                     window?.Hide();
                     return;
                 }
-                if (window == null)
-                {
-                    window = new LevelOverlayWindow();
-                    Metrics?.Created();
-                }
                 Metrics?.Updated();
-                window.ShowLevel(level, remaining);
+                window!.ShowLevel(level, remaining);
                 timer.Interval = remaining;
                 timer.Start();
             }
@@ -107,6 +115,9 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
 
             try
             {
+                window = new LevelOverlayWindow();
+                Metrics?.Created();
+                _ = new WindowInteropHelper(window).EnsureHandle();
                 lock (gate)
                 {
                     if (disposed)
@@ -126,8 +137,7 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
         }
         catch (Exception ex)
         {
-            try { reportError($"Level overlay unavailable: {ex.Message}"); }
-            catch (Exception) { /* The overlay must not stop gesture control. */ }
+            ReportFailure(ex);
         }
         finally
         {
@@ -140,6 +150,12 @@ internal sealed class LevelOverlayHost(Action<string> reportError) : IAsyncDispo
             }
             completion.TrySetResult();
         }
+    }
+
+    private void ReportFailure(Exception ex)
+    {
+        try { reportError($"Level overlay unavailable: {ex.Message}"); }
+        catch (Exception) { /* The overlay must not stop gesture control. */ }
     }
 }
 #endif
