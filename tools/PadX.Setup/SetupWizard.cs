@@ -33,7 +33,7 @@ internal sealed class SetupWizard : Form
     private bool finished;
 
     public SetupWizard(string root, bool removing, bool createShortcut,
-        Action<bool, Action<int, string>> maintain)
+        Action<bool, Action<int, string>> maintain, Action launch)
     {
         // Scale the entire control tree together once all design-time bounds are set.
         SuspendLayout();
@@ -107,7 +107,7 @@ internal sealed class SetupWizard : Form
                 new Rectangle(34, 8, 500, 24), Ink),
             TextLabel(removing
                 ? "Your settings and presets will stay on this PC for future use."
-                : "After installation, open PadX from the Start menu.",
+                : "PadX will open automatically after installation.",
                 new Rectangle(34, 34, 500, 24), Ink)]);
         options.Controls.Add(notice);
 
@@ -169,7 +169,21 @@ internal sealed class SetupWizard : Form
                 try
                 {
                     maintain(desktop, (value, message) => Invoke(() => ReportProgress(value, message)));
-                    Invoke(() => ShowCompletion(removing));
+                    Invoke(() =>
+                    {
+                        ShowCompletion(removing);
+                        if (removing) return;
+                        try
+                        {
+                            launch();
+                            description.Text = "PadX has launched. You can close setup.";
+                        }
+                        catch (Exception error)
+                        {
+                            description.Text = "PadX could not open. Launch it from the Start menu.";
+                            tooltips.SetToolTip(description, error.Message);
+                        }
+                    });
                 }
                 catch (Exception error)
                 {
@@ -232,7 +246,7 @@ internal sealed class SetupWizard : Form
         working = false;
         finished = true;
         heading.Text = removing ? "PadX removed" : "PadX is ready";
-        description.Text = removing ? "Your settings and presets were kept." : "Open PadX from the Start menu.";
+        description.Text = removing ? "Your settings and presets were kept." : "Opening PadX…";
         cancel.Visible = false;
         primary.Left = cancel.Right - primary.Width;
         status.Text = removing ? "Uninstall complete" : "Installation complete";

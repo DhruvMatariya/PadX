@@ -157,7 +157,7 @@ internal sealed class WindowsClipboardHost : IDisposable
         {
             panel = new ClipboardPanel();
             overlay = Card(panel);
-            dismiss = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            dismiss = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             dismiss.Tick += (_, _) => { if (overlay.IsMouseOver) dismiss.Stop(); else Hide(); };
             overlay.MouseEnter += (_, _) => dismiss.Stop();
             overlay.MouseLeave += (_, _) => { if (reviewing) dismiss.Start(); };

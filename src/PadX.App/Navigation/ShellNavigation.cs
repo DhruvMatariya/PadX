@@ -35,14 +35,7 @@ internal sealed class ShellNavigation : ObservableObject
         selected = Destinations[0];
         OpenTestCommand = new RelayCommand(() => Selected = pages.Last(), () => test != null);
         OpenProfilesCommand = new RelayCommand(() => Selected = pages[3]);
-        OpenGesturesCommand = new RelayCommand(() =>
-        {
-            var zone = selected.Page == zones ? zones.SelectedZone?.Geometry.Id : null;
-            Selected = pages[2];
-            if (zone != null && zones.Profiles.SelectedId == gestures.Profiles.SelectedId &&
-                gestures.Preview.Zones.FirstOrDefault(item => item.Geometry.Id == zone) is { } target)
-                gestures.Preview.SelectedZone = target;
-        });
+        OpenGesturesCommand = new RelayCommand(() => Selected = pages[2]);
         OpenZoneEditorCommand = new RelayCommand(() => Selected = Destinations[1]);
     }
 
@@ -78,6 +71,11 @@ internal sealed class ShellNavigation : ObservableObject
                     break;
                 case GesturesViewModel editor:
                     editor.FollowProfile(lastEditedProfile);
+                    if (selected.Page is ZoneEditorViewModel source &&
+                        source.Profiles.SelectedId == editor.Profiles.SelectedId &&
+                        source.SelectedZone?.Geometry.Id is { } zoneId &&
+                        editor.Preview.Zones.FirstOrDefault(zone => zone.Geometry.Id == zoneId) is { } target)
+                        editor.Preview.SelectedZone = target;
                     break;
                 case ApplicationProfilesViewModel editor:
                     editor.FollowProfile(lastEditedProfile);

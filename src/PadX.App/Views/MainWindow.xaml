@@ -119,6 +119,8 @@
             </StackPanel>
         </Border>
         <views:CursorGlow x:Name="PointerLight" Grid.RowSpan="2" Grid.ColumnSpan="2" />
+        <views:WelcomeTour x:Name="Tour" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed"
+                           Completed="FinishTour" />
         <Grid x:Name="Welcome" Grid.RowSpan="2" Grid.ColumnSpan="2" ClipToBounds="True" Background="{StaticResource WindowBrush}"
               AutomationProperties.Name="Welcome to PadX" PreviewMouseDown="DismissWelcome">
             <StackPanel x:Name="WelcomeTitle" HorizontalAlignment="Center" VerticalAlignment="Center"

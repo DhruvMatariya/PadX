@@ -13,13 +13,20 @@ internal sealed record FingerDot(double Left, double Top, int Id, double Opacity
         new(Math.Clamp(finger.X, 0, 1) * 568, Math.Clamp(finger.Y, 0, 1) * 328, finger.Id, 1, true);
 }
 
-internal sealed class SetupState(string path)
+internal sealed class SetupState(string path, string? installationReceipt = null)
 {
-    public bool Completed => File.Exists(path);
+    // Setup writes a fresh receipt even when reinstalling the same version.
+    // Portable builds and the Dashboard checklist keep their per-user behavior.
+    public bool Completed => File.Exists(path) &&
+        (installationReceipt == null || !File.Exists(installationReceipt) ||
+         File.GetLastWriteTimeUtc(path) >= File.GetLastWriteTimeUtc(installationReceipt));
+
     public void Complete()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var marker = File.Open(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+        if (installationReceipt != null)
+            File.SetLastWriteTimeUtc(marker.SafeFileHandle, DateTime.UtcNow);
     }
 }
 

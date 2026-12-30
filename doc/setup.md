@@ -4,7 +4,7 @@
 
 Use a standard account on Windows x64 build 19041 or later. Keep enough free space for the download, extraction and two complete installations during an upgrade. Check the hash with `Get-FileHash .\PadX-Setup-x64.exe` against a trusted copy of PadX-7D-SHA256.txt. This is an unsigned test build. SmartScreen or organizational policy may block it. Verify the source and check with your administrator if blocked. Do not disable security controls.
 
-Save drafts and close portable copies through the tray. Run PadX-Setup-x64.exe without elevation. Select the optional desktop shortcut and choose Install. Open PadX from Start. Confirm Reader readiness on Dashboard. The fixed per-account installation is `%LOCALAPPDATA%\Programs\PadX`. Both applications include their own runtime. The standalone ZIP can instead be extracted to a separate fresh folder. Never combine these folders.
+Save drafts and close portable copies through the tray. Run PadX-Setup-x64.exe without elevation. Select the optional desktop shortcut and choose Install. PadX opens automatically when installation succeeds. The tour appears after each installation, including reinstalls. After you finish or skip it, subsequent launches respect Start minimized. During the tour, use Next and Back to explore the four gesture lessons. Select Get started to finish, or skip the tour with Esc. Confirm Reader readiness on Dashboard. The fixed per-account installation is `%LOCALAPPDATA%\Programs\PadX`. Both applications include their own runtime. The standalone ZIP can instead be extracted to a separate fresh folder. Never combine these folders.
 
 ## Upgrade or repair
 

@@ -139,10 +139,25 @@ public sealed partial class WindowsForegroundApplication : IForegroundApplicatio
         if (process.IsInvalid)
             return;
         var executable = ReadExecutableName(process);
-        var buffer = new char[130];
-        var length = (uint)buffer.Length;
-        var appId = GetApplicationUserModelId(process, ref length, buffer) == 0 && length > 1
-            ? new string(buffer, 0, (int)length - 1) : null;
+        var appId = ReadApplicationId(process);
+        if (string.Equals(executable, "ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            // On older Windows builds the frame belongs to Windows and the actual
+            // Store app owns a child window. Never match the shared host as the app.
+            var child = FindWindowExW(identity.Window, 0, "Windows.UI.Core.CoreWindow", null);
+            if (child == 0 || GetWindowThreadProcessId(child, out var pid) == 0 ||
+                pid == 0 || pid == identity.ProcessId)
+                return;
+            using var hosted = OpenProcess(QueryLimitedInformation | Synchronize, false, pid);
+            if (hosted.IsInvalid)
+                return;
+            executable = ReadExecutableName(hosted);
+            appId = ReadApplicationId(hosted);
+            if (FindWindowExW(identity.Window, 0, "Windows.UI.Core.CoreWindow", null) != child ||
+                GetWindowThreadProcessId(child, out var owner) == 0 || owner != pid ||
+                WaitForSingleObject(hosted, 0) != WaitTimeout)
+                return;
+        }
         if (appId == null && executable == null)
             return;
 
@@ -151,6 +166,41 @@ public sealed partial class WindowsForegroundApplication : IForegroundApplicatio
         if (ReadForeground() == identity && WaitForSingleObject(process, 0) == WaitTimeout &&
             Volatile.Read(ref stopping) == 0)
             Volatile.Write(ref current, new Snapshot(identity, executable, appId));
+    }
+
+    private static string? ReadApplicationId(SafeProcessHandle process)
+    {
+        var buffer = new char[256];
+        var length = (uint)buffer.Length;
+        if (GetApplicationUserModelId(process, ref length, buffer) == 0 && length > 1)
+            return new string(buffer, 0, (int)length - 1);
+
+        // Packaged desktop processes can have package identity but no process AUMID.
+        // Resolve only an unambiguous, single-application package off the input thread.
+        length = (uint)buffer.Length;
+        if (GetPackageFullName(process, ref length, buffer) != 0 || length <= 1)
+            return null;
+        return SingleApplicationId(new string(buffer, 0, (int)length - 1));
+    }
+
+    private static string? SingleApplicationId(string packageName)
+    {
+        if (OpenPackageInfoByFullName(packageName, 0, out var package) != 0)
+            return null;
+        try
+        {
+            uint size = 0;
+            if (GetPackageApplicationIds(package, ref size, 0, out _) != InsufficientBuffer)
+                return null;
+            var ids = Marshal.AllocHGlobal(checked((int)size));
+            try
+            {
+                return GetPackageApplicationIds(package, ref size, ids, out var count) == 0 && count == 1
+                    ? Marshal.PtrToStringUni(Marshal.ReadIntPtr(ids)) : null;
+            }
+            finally { Marshal.FreeHGlobal(ids); }
+        }
+        finally { ClosePackageInfo(package); }
     }
 
     private static ForegroundIdentity? ReadForeground()
@@ -190,6 +240,21 @@ public sealed partial class WindowsForegroundApplication : IForegroundApplicatio
 
     [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
     private static extern int GetApplicationUserModelId(SafeProcessHandle process, ref uint length, [Out] char[] id);
+
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern nint FindWindowExW(nint parent, nint after, string className, string? title);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetPackageFullName(SafeProcessHandle process, ref uint length, [Out] char[] name);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int OpenPackageInfoByFullName(string name, uint reserved, out nint package);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern int GetPackageApplicationIds(nint package, ref uint length, nint buffer, out uint count);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern int ClosePackageInfo(nint package);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate void WinEventProcedure(nint hook, uint eventType, nint window, int objectId, int childId,

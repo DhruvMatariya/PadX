@@ -70,7 +70,11 @@ public partial class App : Application
                 else
                     previousState = MainWindow.WindowState;
             };
-            session.ShowInitial(e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase));
+            bool signIn = e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase);
+            if (!signIn && MainWindow is Views.MainWindow { TourPending: true })
+                Restore(false);
+            else
+                session.ShowInitial(signIn);
             instance.Listen(services.GetRequiredService<IUiDispatcher>(), () => Restore(false),
                 () =>
                 {

@@ -51,7 +51,12 @@ internal static class Program
     private static void ShowWizard(string root)
     {
         using var wizard = new SetupWizard(root, Removing, Integration.Read("Desktop") == "1",
-            (desktop, progress) => Maintain(root, desktop, progress));
+            (desktop, progress) => Maintain(root, desktop, progress),
+            () => Process.Start(new ProcessStartInfo(Path.Combine(root, ReleaseTree.Desktop))
+            {
+                WorkingDirectory = root,
+                UseShellExecute = false
+            })?.Dispose());
         Application.Run(wizard);
     }
 

@@ -261,12 +261,37 @@ internal sealed partial class GesturesViewModel : ObservableObject, IDisposable
         }
         if (IsDirty)
         {
+            if (TryAppendSavedZones(current))
+                return;
             Profiles.Load(current, draftProfileId!);
             HasConflict = true;
             ReflectState();
         }
         else
             Reload(current);
+    }
+
+    private bool TryAppendSavedZones(PadXConfiguration current)
+    {
+        var saved = ProfilePicker.Find(current, draftProfileId);
+        int count = Profile.Zones.Count;
+        if (saved == null || saved.Zones.Count <= count)
+            return false;
+
+        // Keep pending gesture edits only when removing the appended zones restores
+        // exactly the previous snapshot. Conflicting edits still require a reset.
+        var prior = ProfilePicker.Replace(current, saved with { Zones = saved.Zones.Take(count).ToArray() });
+        if (ConfigurationRevision.Compute(prior) != ConfigurationRevision.Compute(baseline))
+            return false;
+
+        baseline = current;
+        foreach (var zone in saved.Zones.Skip(count))
+            ReplaceRows(saved, zone);
+        Preview.ShowProfile(saved, includeDisabled: true);
+        Preview.SelectedZone ??= Preview.Zones.FirstOrDefault();
+        HasConflict = false;
+        Refresh();
+        return true;
     }
 
     private void Reload(PadXConfiguration snapshot, string? profileId = null)

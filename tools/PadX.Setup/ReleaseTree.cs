@@ -90,43 +90,48 @@ internal static class ReleaseTree
     internal static void Swap(string live, string? stage, string previous, Action register, Action? waiting = null)
     {
         bool replacing = Directory.Exists(live);
-        if (replacing)
+        // A scanner can hold files in either tree. Retry only the affected
+        // rename, never a completed move or the registration callback.
+        void MoveFolder(string source, string destination)
         {
-            // Windows may briefly hold a child file open after the desktop exits.
-            // Retry only the first rename, never registration or rollback.
             var timer = System.Diagnostics.Stopwatch.StartNew();
             while (true)
             {
                 try
                 {
-                    Directory.Move(live, previous);
-                    break;
+                    Directory.Move(source, destination);
+                    return;
                 }
                 catch (Exception error) when (error is UnauthorizedAccessException ||
                     error is IOException && (error.HResult & 0xffff) is 5 or 32 or 33)
                 {
-                    if (timer.Elapsed >= TimeSpan.FromSeconds(15))
-                        throw new IOException($"Windows could not move {live}. Close apps using this folder and retry. If access remains blocked, check folder permissions.", error);
+                    if (!Directory.Exists(source) || Directory.Exists(destination) || File.Exists(destination))
+                        throw;
+                    if (timer.Elapsed >= TimeSpan.FromSeconds(30))
+                        throw new IOException($"Windows could not move {source}. Close apps using this folder and retry. If access remains blocked, check folder permissions.", error);
                     waiting?.Invoke();
                     waiting = null;
                     Thread.Sleep(200);
                 }
             }
         }
+
+        if (replacing) MoveFolder(live, previous);
         bool moved = false;
         try
         {
             if (stage != null)
             {
-                Directory.Move(stage, live);
+                MoveFolder(stage, live);
                 moved = true;
             }
             register();
         }
         catch
         {
-            if (moved) Directory.Move(live, stage!);
-            if (replacing) Directory.Move(previous, live);
+            waiting = null;
+            if (moved) MoveFolder(live, stage!);
+            if (replacing) MoveFolder(previous, live);
             throw;
         }
     }
