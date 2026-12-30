@@ -377,6 +377,42 @@ public sealed class LiveConfigurationTests
             .FindBinding(GestureKind.Slide, GestureDirection.Up)?.Action.Type);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SidebarShowsSavedZoneAndPreservesPendingGestures(bool appProfile)
+    {
+        await using var fixture = new Fixture();
+        var dispatcher = new InlineDispatcher();
+        using var dashboard = new DashboardViewModel(fixture.Manager, dispatcher);
+        using var settings = new SettingsViewModel(fixture.Manager, dispatcher, fixture.Confirmation);
+        var navigation = new ShellNavigation(dashboard, fixture.Zones, fixture.Editor, fixture.Profiles, settings);
+        if (appProfile)
+        {
+            navigation.Selected = navigation.Destinations[3];
+            await AddProfile(fixture.Profiles, "WhatsApp", "WhatsApp.exe");
+        }
+        navigation.Selected = navigation.Destinations[2];
+        Pick(fixture.Editor, GestureDirection.Up).Action = fixture.Editor.Actions.Single(a => a.Id == "volume");
+        navigation.Selected = navigation.Destinations[1];
+        fixture.Zones.AddZoneCommand.Execute(null);
+        var id = fixture.Zones.SelectedZone!.Geometry.Id;
+        await fixture.Zones.ApplyChangesCommand.ExecuteAsync(null);
+        navigation.Selected = navigation.Destinations[2];
+        var editor = fixture.Editor;
+        Assert.False(editor.HasConflict);
+        Assert.Equal(id, editor.Preview.SelectedZone?.Geometry.Id);
+        Assert.Equal(3, editor.Preview.Zones.Count);
+        editor.Preview.SelectedZone = editor.Preview.Zones[0];
+        Assert.Equal("volume", Pick(editor, GestureDirection.Up).Action?.Id);
+        await editor.ApplyChangesCommand.ExecuteAsync(null);
+        var saved = (await fixture.Storage.LoadAsync()).Configuration!;
+        var resolved = ApplicationProfileResolver.Resolve(saved, "whatsapp.exe");
+        Assert.Equal(appProfile ? "WhatsApp" : saved.DefaultProfile.DisplayName, resolved.DisplayName);
+        Assert.Equal(3, resolved.Zones.Count);
+        Assert.Equal("volume", resolved.Zones[0].FindBinding(GestureKind.Slide, GestureDirection.Up)?.Action.Type);
+    }
+
     [Fact]
     public async Task NavigationCarriesSavedSelectionWhilePreservingAnEditorsExistingDraft()
     {
@@ -547,6 +583,25 @@ public sealed class LiveConfigurationTests
         Assert.Equal(id, rule.ApplicationId);
         Assert.Null(rule.ProcessName);
         Assert.False(ConfigurationValidator.IsPackageApplicationId("invalid!App"));
+    }
+
+    [Fact]
+    public async Task WelcomeTourReappearsAfterReinstallButNotOnNormalLaunch()
+    {
+        await using var fixture = new Fixture();
+        var path = Path.Combine(fixture.DirectoryPath, "welcome-tour-seen");
+        var receipt = Path.Combine(fixture.DirectoryPath, ".padx-release");
+        var tour = new SetupState(path, receipt);
+        Assert.False(tour.Completed);
+        tour.Complete();
+        Assert.True(tour.Completed);
+
+        // Simulate a retained marker from an earlier install of the same version.
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+        File.WriteAllText(receipt, "installed");
+        Assert.False(tour.Completed);
+        tour.Complete();
+        Assert.True(new SetupState(path, receipt).Completed);
     }
 
     [Fact]

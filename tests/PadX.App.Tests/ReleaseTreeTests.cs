@@ -19,6 +19,25 @@ public sealed class ReleaseTreeTests : IDisposable
         return ReleaseTree.Seal(root);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InstallRetriesLockedStagingFolderWithoutRepeatingRegistration(bool upgrade)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var old = upgrade ? Create(Live, "old") : null;
+        var next = Create(Stage, "new");
+        using var held = File.OpenRead(Path.Combine(Stage, "reader", "PadX.Reader.exe"));
+        int registrations = 0;
+        ReleaseTree.Swap(Live, Stage, Previous, () => registrations++, held.Dispose);
+        Assert.False(held.CanRead);
+        Assert.Equal(1, registrations);
+        Assert.False(Directory.Exists(Stage));
+        ReleaseTree.Verify(Live, next);
+        if (upgrade) ReleaseTree.Verify(Previous, old);
+        else Assert.False(Directory.Exists(Previous));
+    }
+
     [Fact]
     public void UninstallRetriesLockedFolderBeforeRegisteringOnce()
     {

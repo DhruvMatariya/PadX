@@ -6,20 +6,25 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Media3D;
 using PadX.App.ViewModels;
+using PadX.App.Services;
 
 namespace PadX.App.Views;
 
 public partial class MainWindow : Window
 {
     public static string AppVersion => typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+    private readonly SetupState tour = new(DesktopServices.LocalPreference("welcome-tour-seen"),
+        Path.Combine(AppContext.BaseDirectory, ".padx-release"));
+    internal bool TourPending => Tour.Visibility == Visibility.Visible;
 
     public MainWindow()
     {
         InitializeComponent();
         SourceInitialized += DesktopCaption.UseDarkCaption;
-        // Preview on every launch for now. Gate here on first use per Windows user for release.
-        if (SystemParameters.ClientAreaAnimation)
+        if (!tour.Completed)
         {
+            Tour.Visibility = Visibility.Visible;
+            NavigationList.IsEnabled = PageScroll.IsEnabled = false;
             ContentRendered += StartWelcome;
             StateChanged += StartWelcome;
             PreviewKeyDown += DismissWelcome;
@@ -35,6 +40,11 @@ public partial class MainWindow : Window
 
         ContentRendered -= StartWelcome;
         StateChanged -= StartWelcome;
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            DismissWelcome(null, EventArgs.Empty);
+            return;
+        }
         var rise = new TranslateTransform();
         WelcomeTitle.RenderTransform = rise;
         var duration = TimeSpan.FromMilliseconds(300);
@@ -82,6 +92,20 @@ public partial class MainWindow : Window
         PreviewKeyDown -= DismissWelcome;
         Welcome.Visibility = Visibility.Collapsed;
         Welcome.BeginAnimation(OpacityProperty, null);
+        Tour.Start();
+        Tour.ContinueButton.Focus();
+    }
+
+    private void FinishTour(object sender, RoutedEventArgs args)
+    {
+        Tour.Visibility = Visibility.Collapsed;
+        NavigationList.IsEnabled = PageScroll.IsEnabled = true;
+        NavigationList.Focus();
+        try { tour.Complete(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not save the welcome tour preference.");
+        }
     }
 
     internal void SetTouchpadTestActive(bool active)
