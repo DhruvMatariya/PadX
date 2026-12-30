@@ -39,14 +39,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
-          name: PadX-7D
-          path: |
-            artifacts/PadX-Setup-x64.exe
-            artifacts/PadX-Uninstall.exe
-            artifacts/PadX-7D-win-x64.zip
-            artifacts/PadX-7D-SHA256.txt
-            doc/setup.md
-            doc/windows-7d.md
+          name: PadX-1.0.0-rc.1
+          path: artifacts/1.0.0-rc.1/
           if-no-files-found: error
 
       - name: Publish Windows x64 app

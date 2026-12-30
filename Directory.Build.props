@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <Product>PadX</Product>
+    <Authors>Dhruv Matariya and Jenin Patel</Authors>
+    <Copyright>Copyright (c) 2026 Dhruv Matariya and Jenin Patel</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Version>1.0.0-rc.1</Version>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- Revision 1 distinguishes RC1 from the pre-release Reader's original 1.0.0.0. -->
+    <AssemblyVersion>1.0.0.1</AssemblyVersion>
+    <FileVersion>$(AssemblyVersion)</FileVersion>
+  </PropertyGroup>
+</Project>

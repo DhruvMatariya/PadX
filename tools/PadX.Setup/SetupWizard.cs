@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -57,7 +58,7 @@ internal sealed class SetupWizard : Form
         using var image = Image.FromStream(imageStream);
         brandImage = new Bitmap(image);
 
-        var version = assembly.GetName().Version!.ToString(3);
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
         var divider = HighContrast ? Ink : Color.FromArgb(66, 66, 69);
         var hero = new Panel { BackColor = Surface, Bounds = new Rectangle(0, 0, 590, 90) };
         var brand = new PictureBox { Image = brandImage, SizeMode = PictureBoxSizeMode.Zoom,

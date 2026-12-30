@@ -6,7 +6,6 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.7.4</Version>
     <ApplicationIcon>../../src/PadX.App/Resources/PadX.ico</ApplicationIcon>
     <AssemblyName Condition="'$(Payload)' != ''">PadX-Setup-x64</AssemblyName>
     <AssemblyName Condition="'$(Payload)' == ''">PadX-Uninstall</AssemblyName>

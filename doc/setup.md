@@ -1,16 +1,16 @@
-# PadX 7D release candidate
+# PadX 1.0.0-rc.1 installation guide
 
 ## Install
 
-Use a standard account on Windows x64 build 19041 or later. Keep enough free space for the download, extraction and two complete installations during an upgrade. Check the hash with `Get-FileHash .\PadX-Setup-x64.exe` against a trusted copy of PadX-7D-SHA256.txt. This is an unsigned test build. SmartScreen or organizational policy may block it. Verify the source and check with your administrator if blocked. Do not disable security controls.
+Use a standard account on Windows x64 build 19041 or later. Keep enough free space for the download, extraction and two complete installations during an upgrade. Check the hash with `Get-FileHash .\PadX-Setup-x64.exe` against a trusted copy of PadX-1.0.0-rc.1-SHA256.txt. This is an unsigned test build. SmartScreen or organizational policy may block it. Verify the source and check with your administrator if blocked. Do not disable security controls.
 
-Save drafts and close portable copies through the tray. Run PadX-Setup-x64.exe without elevation. Select the optional desktop shortcut and choose Install. PadX opens automatically when installation succeeds. The tour appears after each installation, including reinstalls. After you finish or skip it, subsequent launches respect Start minimized. During the tour, use Next and Back to explore the four gesture lessons. Select Get started to finish, or skip the tour with Esc. Confirm Reader readiness on Dashboard. The fixed per-account installation is `%LOCALAPPDATA%\Programs\PadX`. Both applications include their own runtime. The standalone ZIP can instead be extracted to a separate fresh folder. Never combine these folders.
+Save drafts and close portable copies through the tray. Run PadX-Setup-x64.exe without elevation. Select the optional desktop shortcut and choose Install. PadX opens automatically when installation succeeds. The tour appears after each installation, including reinstalls. After you finish or skip it, subsequent launches respect Start minimized. During the tour, use Next and Back to explore the four gesture lessons. Select Get started to finish, or skip the tour with Esc. Confirm Reader readiness on Dashboard. The fixed per-account installation is `%LOCALAPPDATA%\Programs\PadX`. Both applications include their own runtime. For portable use, extract the entire ZIP into a fresh folder and run `PadX.App.exe`. Keep the `reader` subfolder intact. Never combine these folders.
 
 ## Upgrade or repair
 
 Back up your personal PadX folders before testing. Run the new setup. Save edits before approving the desktop exit prompt within 45 seconds. Exit any other sessions or standalone Reader manually. Setup remembers the desktop shortcut choice and uses the local V2 startup preference without applying gestures. If Windows startup is blocked, check Settings and repair registration from the installed copy.
 
-A 7C ZIP has no installer registration. Exit its desktop and Reader and install 7D separately. Keep the old ZIP for rollback. Existing settings and presets are per account and remain available. Avoid launching the old copy at sign-in. A running portable owner blocks installation until you exit it.
+A portable ZIP has no installer registration. Exit its desktop and Reader and install RC1 separately. Keep the old ZIP for rollback. Existing settings and presets are per account and remain available. Avoid launching the old copy at sign-in. A running portable owner blocks installation until you exit it.
 
 ## Recovery
 
@@ -27,10 +27,4 @@ For an optional full personal reset, exit all copies and uninstall first. Back u
 
 Review any exports or diagnostic logs separately. This does not erase Windows clipboard history.
 
-## Release engineering
-
-The existing .NET 10 and Python toolchain can cross-publish both self-contained WinForms maintenance programs from macOS or Windows. Inno Setup provides mature installation wizards but requires a Windows compiler environment. NSIS supports cross-compilation with additional build tools and scripting. A dedicated .NET utility shares the existing local configuration reader and startup logic, allows testing the folder transaction on macOS and needs no additional installer packages. Costs include download size and custom rollback maintenance.
-
-Run `python3 tools/package-windows.py` with Python 3.9+ and the .NET 10 SDK. Distribute the setup executable, ZIP and checksum list from artifacts with this guide. The installer embeds the verified ZIP and a separate uninstaller. It validates the ZIP digest, stages the files, inventories contents, and swaps whole directories. HKCU stores a digest of the inventory alongside uninstall metadata. This guards against accidental replacement. It cannot authenticate code against an attacker controlling the same account. The removal helper runs a temporary copy to release the installed executable. No service, elevation, process-name termination or configuration commands are used.
-
-See [Windows acceptance](windows-7d.md) and [configuration compatibility](configuration-compatibility.md).
+See [configuration recovery](configuration-compatibility.md) and [known limitations](known-limitations.md).
