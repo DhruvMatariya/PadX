@@ -38,6 +38,7 @@ internal static class LiveSlideControl
         using var metrics = managed && Environment.GetEnvironmentVariable("PADX_PERF") == "1"
             ? new PerformanceSample(runner, history, () => logs.Dropped, Info) : null;
         overlay.Metrics = metrics;
+        overlay.WarmUp();
         await using var diagnostics = managed ? new DiagnosticPublisher(engine, runner, history, metrics) : null;
         engine.SetPaused(paused);
         if (practice)

@@ -20,6 +20,19 @@ public sealed class ReleaseTreeTests : IDisposable
     }
 
     [Fact]
+    public void UninstallRetriesLockedFolderBeforeRegisteringOnce()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var receipt = Create(Live, "installed");
+        using var held = File.OpenRead(Path.Combine(Live, "PadX.App.dll"));
+        int registrations = 0;
+        ReleaseTree.Swap(Live, null, Previous, () => registrations++, held.Dispose);
+        Assert.False(held.CanRead);
+        Assert.Equal(1, registrations);
+        ReleaseTree.Verify(Previous, receipt);
+    }
+
+    [Fact]
     public void UpgradeSwapsCompleteBundlesAndUninstallKeepsPreferences()
     {
         var data = Path.Combine(work.FullName, "PadX", "Presets");

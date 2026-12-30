@@ -42,6 +42,7 @@ jobs:
           name: PadX-7D
           path: |
             artifacts/PadX-Setup-x64.exe
+            artifacts/PadX-Uninstall.exe
             artifacts/PadX-7D-win-x64.zip
             artifacts/PadX-7D-SHA256.txt
             doc/setup.md
