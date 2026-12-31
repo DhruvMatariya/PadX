@@ -22,34 +22,29 @@ internal sealed class WindowsHistory : IHistorySource
         if (result.Status != ClipboardHistoryItemsResultStatus.Success)
             return (result.Status == ClipboardHistoryItemsResultStatus.ClipboardHistoryDisabled
                 ? HistoryResult.Disabled : HistoryResult.Denied, []);
-        var entries = new List<HistoryEntry>();
-        foreach (var item in result.Items)
+        var entries = await HistoryPreviews.ReadAsync(result.Items, ReadItemAsync, token);
+        return (HistoryResult.Ready, entries);
+    }
+
+    private static async Task<HistoryEntry> ReadItemAsync(ClipboardHistoryItem item, CancellationToken token)
+    {
+        try
         {
-            token.ThrowIfCancellationRequested();
             var content = item.Content;
             if (content.Contains(StandardDataFormats.Bitmap))
-            {
-                // Windows owns the bitmap. Select its original history item without reading pixel data.
-                entries.Add(new HistoryEntry("Image", false, item) { IsImage = true });
-                continue;
-            }
+                return new HistoryEntry("Image", false, item) { IsImage = true };
             if (!content.Contains(StandardDataFormats.Text))
             {
                 var kind = content.Contains(StandardDataFormats.StorageItems) ? "Files" : "Other format";
-                entries.Add(new($"{kind} · unsupported", false, item));
-                continue;
+                return new($"{kind} · unsupported", false, item);
             }
-            try
-            {
-                var preview = HistoryEntry.Shorten(await content.GetTextAsync().AsTask(token));
-                entries.Add(new(preview, true, item));
-            }
-            catch (Exception) when (!token.IsCancellationRequested)
-            {
-                entries.Add(new("Unavailable item", false, item));
-            }
+            var preview = HistoryEntry.Shorten(await content.GetTextAsync().AsTask(token));
+            return new(preview, true, item);
         }
-        return (HistoryResult.Ready, entries);
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            return new("Unavailable item", false, item);
+        }
     }
 
     public HistoryResult Select(object native) => NativeClipboard.SetHistoryItemAsContent((ClipboardHistoryItem)native) switch

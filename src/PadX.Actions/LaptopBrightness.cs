@@ -5,17 +5,79 @@ namespace PadX.Actions;
 
 internal sealed class LaptopBrightness : ILevelControl
 {
+    private const string WmiNamespace = @"\\.\root\wmi";
     private readonly ManagementObject methods;
     private readonly ManagementObject reading;
     private readonly Action<string>? diagnostic;
     private readonly string instance;
+    private ManagementBaseObject? input;
+    private int confirmed;
+    private long confirmedAt;
+    private static readonly int[] RetryDelays = [10, 25, 45, 70];
 
     public IReadOnlyList<int> SupportedLevels { get; }
 
-    public LaptopBrightness(Action<string>? diagnostic)
+    // Cache only discovery paths. Never carry a level or a live WMI handle
+    // between gestures. Rediscover after a short burst or a display change.
+    private sealed record Display(string Name, string Reading, string Methods, long At);
+
+    internal static Func<ActionConfig, ILevelControl> Factory(Action<string>? diagnostic)
+    {
+        Display? cached = null;
+        return _ =>
+        {
+            var display = Volatile.Read(ref cached);
+            if (display != null && Environment.TickCount64 - display.At < 2000)
+            {
+                try { return new LaptopBrightness(diagnostic, display); }
+                catch (Exception error) when (error is ManagementException or InvalidOperationException
+                    or System.Runtime.InteropServices.COMException)
+                {
+                    Volatile.Write(ref cached, null);
+                    diagnostic?.Invoke("Brightness display changed. Refreshing WMI devices.");
+                }
+            }
+            var control = new LaptopBrightness(diagnostic);
+            try
+            {
+                Volatile.Write(ref cached, new Display(control.instance, control.reading.Path.RelativePath,
+                    control.methods.Path.RelativePath, Environment.TickCount64));
+                return control;
+            }
+            catch
+            {
+                control.Dispose();
+                throw;
+            }
+        };
+    }
+
+    private LaptopBrightness(Action<string>? diagnostic, Display display)
     {
         this.diagnostic = diagnostic;
-        var scope = new ManagementScope(@"\\.\root\wmi");
+        instance = display.Name;
+        var scope = new ManagementScope(WmiNamespace);
+        reading = new ManagementObject(scope, new ManagementPath(display.Reading), null);
+        try
+        {
+            Refresh();
+            if (reading["Active"] is not true || !instance.Equals(reading["InstanceName"]) ||
+                reading["Level"] is not byte[] { Length: > 0 } levels)
+                throw new InvalidOperationException("Display is no longer active.");
+            SupportedLevels = levels.Select(level => (int)level).ToArray();
+            methods = new ManagementObject(scope, new ManagementPath(display.Methods), null);
+        }
+        catch
+        {
+            reading.Dispose();
+            throw;
+        }
+    }
+
+    private LaptopBrightness(Action<string>? diagnostic)
+    {
+        this.diagnostic = diagnostic;
+        var scope = new ManagementScope(WmiNamespace);
         var internalDisplays = InternalDisplayNames(scope);
         using var brightnessQuery = Search(scope, "WmiMonitorBrightness");
         using var brightnessRows = brightnessQuery.Get();
@@ -24,7 +86,7 @@ internal sealed class LaptopBrightness : ILevelControl
             using (row)
             {
                 if (row["InstanceName"] is not string name || !internalDisplays.Contains(name) ||
-                    row["CurrentBrightness"] is not byte || row["Level"] is not byte[] levels ||
+                    row["CurrentBrightness"] is not byte initial || initial > 100 || row["Level"] is not byte[] levels ||
                     levels.Length == 0)
                     continue;
 
@@ -37,6 +99,8 @@ internal sealed class LaptopBrightness : ILevelControl
                         SupportedLevels = levels.Select(level => (int)level).ToArray();
                         methods = target;
                         instance = name;
+                        confirmed = initial;
+                        confirmedAt = Environment.TickCount64;
                         return;
                     }
                     catch
@@ -50,11 +114,17 @@ internal sealed class LaptopBrightness : ILevelControl
         throw new NotSupportedException("No active built-in display exposes a readable and writable WMI brightness control.");
     }
 
-    public int ReadLevel()
+    // The discovery query and each write already supply a verified reading.
+    // Reuse it only within this slide's rapid update burst.
+    public int ReadLevel() => Environment.TickCount64 - confirmedAt < 100 ? confirmed : Refresh();
+
+    private int Refresh()
     {
         reading.Get();
-        return reading["CurrentBrightness"] is byte percent && percent <= 100
-            ? percent : throw new InvalidOperationException($"WMI did not report a valid brightness for '{instance}'.");
+        if (reading["CurrentBrightness"] is not byte percent || percent > 100)
+            throw new InvalidOperationException($"WMI did not report a valid brightness for '{instance}'.");
+        confirmedAt = Environment.TickCount64;
+        return confirmed = percent;
     }
 
     public LevelChange SetLevel(int percent)
@@ -64,7 +134,7 @@ internal sealed class LaptopBrightness : ILevelControl
         var status = "already at target";
         if (before != requested)
         {
-            using var input = methods.GetMethodParameters("WmiSetBrightness");
+            input ??= methods.GetMethodParameters("WmiSetBrightness");
             input["Timeout"] = 0u;
             input["Brightness"] = (byte)requested;
             using var output = methods.InvokeMethod("WmiSetBrightness", input, null);
@@ -78,11 +148,12 @@ internal sealed class LaptopBrightness : ILevelControl
         }
 
         // Query the same monitor again. Some providers update CurrentBrightness after the method returns.
-        var after = ReadLevel();
-        for (var attempt = 0; after != requested && attempt < 3; attempt++)
+        var after = Refresh();
+        foreach (var delay in RetryDelays)
         {
-            Thread.Sleep(50);
-            after = ReadLevel();
+            if (after == requested) break;
+            Thread.Sleep(delay);
+            after = Refresh();
         }
 
         diagnostic?.Invoke($"Brightness [{instance}]: before={before}%, requested={requested}%, after={after}% ({status}).");
@@ -93,8 +164,12 @@ internal sealed class LaptopBrightness : ILevelControl
 
     public void Dispose()
     {
-        try { reading.Dispose(); }
-        finally { methods.Dispose(); }
+        try { input?.Dispose(); }
+        finally
+        {
+            try { reading.Dispose(); }
+            finally { methods.Dispose(); }
+        }
     }
 
     private static HashSet<string> InternalDisplayNames(ManagementScope scope)

@@ -6,6 +6,39 @@ namespace PadX.App.Tests;
 
 public sealed class ClipboardSelectionTests
 {
+    [Fact]
+    public async Task PreviewReadsOverlapWithinBoundAndKeepWindowsOrder()
+    {
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = 0;
+        var items = Enumerable.Range(0, 10).ToArray();
+        var reading = HistoryPreviews.ReadAsync(items, async (item, token) =>
+        {
+            Interlocked.Increment(ref started);
+            if (item < 4) await blocked.Task.WaitAsync(token);
+            return new HistoryEntry(item.ToString(), true, item);
+        }, CancellationToken.None);
+        Assert.Equal(4, started);
+        blocked.SetResult();
+        Assert.Equal(items, (await reading).Select(entry => (int)entry.Native));
+    }
+
+    [Fact]
+    public async Task CancelledPreviewStopsBeforeStartingMoreReads()
+    {
+        using var source = new CancellationTokenSource();
+        int count = 0;
+        var reading = HistoryPreviews.ReadAsync(Enumerable.Range(0, 12).ToArray(), async (item, token) =>
+        {
+            Interlocked.Increment(ref count);
+            await Task.Delay(Timeout.Infinite, token);
+            return new HistoryEntry("", true, item);
+        }, source.Token);
+        source.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+        Assert.Equal(4, count);
+    }
+
     private sealed class Immediate : IUiDispatcher
     {
         public void Post(Action action) => action();

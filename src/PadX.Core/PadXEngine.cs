@@ -159,6 +159,20 @@ public sealed class PadXEngine : IPadXEngine
         IReadOnlyList<GestureEvent> gestures = [];
         lock (gate)
         {
+            // Finish the old action, including clipboard release travel, before
+            // sampling the new foreground profile and pause/preview state.
+            if (recognizer.PairedRelease(frame) is { } up)
+                ProcessContact(new ContactFrame(frame!.Timestamp, [up]));
+            ProcessContact(frame);
+        }
+
+        if (frame is not null)
+            FrameReceived?.Invoke(frame);
+        foreach (var gesture in gestures)
+            GestureFired?.Invoke(gesture);
+
+        void ProcessContact(ContactFrame? frame)
+        {
             if (!fingersDown)
             {
                 previewContact = previewRequested;
@@ -251,11 +265,6 @@ public sealed class PadXEngine : IPadXEngine
                     slideBinding = null;
             }
         }
-
-        if (frame is not null)
-            FrameReceived?.Invoke(frame);
-        foreach (var gesture in gestures)
-            GestureFired?.Invoke(gesture);
     }
 
     private void ScheduleTap()

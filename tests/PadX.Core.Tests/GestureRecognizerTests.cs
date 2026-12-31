@@ -344,6 +344,57 @@ public sealed class GestureRecognizerTests
         Assert.Equal(At(0), tap.StartedAt);
     }
 
+    [Theory]
+    [InlineData(20, .36, true)]
+    [InlineData(150, .36, true)]
+    [InlineData(151, .36, false)]
+    [InlineData(20, .80, false)]
+    public void RetouchNeedsNearbyRecentSlideAndIntentionalMotion(int gap, double start, bool quick)
+    {
+        var reader = Recognizer();
+        reader.ProcessFrame(Frame(0, Finger()));
+        Assert.Single(reader.ProcessFrame(Frame(10, Finger(x: .36))));
+        reader.ProcessFrame(Frame(20, Finger(x: .36, down: false)));
+        Assert.Empty(reader.ProcessFrame(Frame(20 + gap, Finger(x: start))));
+        Assert.Empty(reader.ProcessFrame(Frame(25 + gap, Finger(x: start + .005))));
+        var events = reader.ProcessFrame(Frame(30 + gap, Finger(x: start + .025)));
+        if (quick)
+        {
+            var slide = Assert.Single(events);
+            Assert.Equal(At(20 + gap), slide.StartedAt);
+            Assert.Equal(.025, slide.Delta, 6);
+        }
+        else Assert.Empty(events);
+    }
+
+    [Fact]
+    public void EmptyFrameCancelsButAllowsNearbyFreshSlideWithoutInventingATap()
+    {
+        var reader = Recognizer();
+        reader.ProcessFrame(Frame(0, Finger()));
+        reader.ProcessFrame(Frame(10, Finger(x: .36)));
+        Assert.Empty(reader.ProcessFrame(Frame(15)));
+        Assert.Empty(reader.ProcessFrame(Frame(20, Finger(x: .37))));
+        var slide = Assert.Single(reader.ProcessFrame(Frame(25, Finger(x: .34))));
+        Assert.Equal(GestureDirection.Left, slide.Direction);
+        Assert.Equal(-.03, slide.Delta, 6);
+    }
+
+    [Fact]
+    public void NoQuickLockAfterSecondFingerOrMissingInput()
+    {
+        foreach (var invalid in new[] { Frame(20, Finger(x: .36), Finger(id: 2)), null })
+        {
+            var reader = Recognizer();
+            reader.ProcessFrame(Frame(0, Finger()));
+            reader.ProcessFrame(Frame(10, Finger(x: .36)));
+            Assert.Empty(reader.ProcessFrame(invalid));
+            reader.ProcessFrame(Frame(30));
+            reader.ProcessFrame(Frame(40, Finger(x: .36)));
+            Assert.Empty(reader.ProcessFrame(Frame(50, Finger(x: .39))));
+        }
+    }
+
     private static GestureRecognizer Recognizer(GestureThresholds? thresholds = null) => new([Horizontal], thresholds);
     private static DateTimeOffset At(int milliseconds) => Origin.AddMilliseconds(milliseconds);
     private static ContactFrame Frame(int milliseconds, params Contact[] contacts) => new(At(milliseconds), contacts);

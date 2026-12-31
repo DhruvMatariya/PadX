@@ -504,6 +504,28 @@ public sealed class ConfigurationExecutionTests
         public string GetForegroundExecutable() => "editor.exe";
     }
 
+    [Theory]
+    [InlineData(.08, "brightness")]
+    [InlineData(.92, "volume")]
+    public async Task ReleaseAndLandingInOneFrameStartFreshLevelSlide(double x, string action)
+    {
+        var hardware = new Hardware();
+        await using var runner = hardware.CreateRunner();
+        var engine = new PadXEngine(PadXConfiguration.CreateDefault(), runner);
+        int frames = 0;
+        engine.FrameReceived += _ => frames++;
+        engine.ProcessFrame(Frame(0, x, .6));
+        engine.ProcessFrame(Frame(10, x, .54));
+        var up = Frame(20, x, .54, false);
+        var landing = new Contact(7, x, .55, true, true);
+        engine.ProcessFrame(new ContactFrame(up.Timestamp, [landing, up.Contacts[0]]));
+        engine.ProcessFrame(new ContactFrame(up.Timestamp.AddMilliseconds(8), [landing with { Y = .58 }]));
+        engine.ProcessFrame(new ContactFrame(up.Timestamp.AddMilliseconds(16), [landing with { Y = .60 }]));
+        Assert.Equal((action, 40), await hardware.NextWrite());
+        Assert.Equal(5, frames);
+        engine.Shutdown();
+    }
+
     private static void Slide(PadXEngine engine, int time, double x)
     {
         engine.ProcessFrame(Frame(time, x, 0.6));
