@@ -71,7 +71,9 @@ Create one `GestureRecognizer` per device and feed it ordered `ContactFrame` ins
 
 A double tap requires nearby landings in the same zone and binding context. A single tap waits through the double-tap window when the landing profile binds double tap or when no profile is supplied. Call `AdvanceTime` on the frame timeline to release a deferred tap during idle periods.
 
-A second confident finger, a replacement contact ID, missing or invalid input, or a gap while tracking cancels the active gesture. Low-confidence contacts contribute neither motion nor releases. Use `Reset` on disconnection or when starting a new capture session. The replay integration test feeds reconstructed frames to the same recognizer on macOS and Windows.
+After a locked slide ends with a lift or a complete empty frame, a new landing within 150 ms and 5% normalized distance in the same zone and binding context can lock after 2% travel by default. The new slide starts from a fresh origin with the usual sensitivity. If one frame contains both the old finger lifting and a new finger landing, PadX finishes the locked slide before processing the landing.
+
+A second confident finger, a replacement contact ID without a release, missing or invalid input, or a gap while tracking cancels the active gesture. Low-confidence contacts contribute neither motion nor releases. Use `Reset` on disconnection or when starting a new capture session. The replay integration test feeds reconstructed frames to the same recognizer on macOS and Windows.
 
 At landing, use the first enabled matching application profile by executable basename or packaged application ID, ignoring case. Fall back to the default for unknown or inaccessible foreground identity. Keep the selected profile until release. Missing or disabled bindings in a matched profile stay inactive. A directional slide resolves once at lock. Reversal adjusts the same action.
 

@@ -26,6 +26,25 @@ public sealed class GestureActionTests
     private static ContactFrame Frame(int ms, double y = .6, bool down = true) =>
         new(DateTimeOffset.UnixEpoch.AddMilliseconds(ms), [new Contact(1, .08, y, down, true)]);
 
+    [Fact]
+    public async Task ClipboardHandoffCommitsOldFingerAndImmediatelyOpensNewSession()
+    {
+        var fake = new Fake();
+        await using var runner = fake.Runner();
+        var engine = new PadXEngine(Config(History), runner);
+        engine.ProcessFrame(Frame(0));
+        engine.ProcessFrame(Frame(10, .54));
+        Assert.Equal("opened", await fake.Next());
+        var up = Frame(20, .444, false);
+        var next = new Contact(2, .08, .45, true, true);
+        engine.ProcessFrame(new ContactFrame(up.Timestamp, [up.Contacts[0], next]));
+        engine.ProcessFrame(new ContactFrame(up.Timestamp.AddMilliseconds(8), [next with { Y = .42 }]));
+        Assert.Equal("closed", await fake.Next());
+        Assert.Equal(-1, fake.Final!.Value, 6);
+        Assert.Equal("opened", await fake.Next());
+        engine.Shutdown();
+    }
+
     private sealed class Fake : IGestureActions, IClipboardGesture, IForegroundApplicationProvider
     {
         public string? Application;

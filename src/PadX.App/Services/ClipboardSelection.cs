@@ -17,6 +17,32 @@ internal sealed record HistoryEntry(string Preview, bool IsText, object Native)
     }
 }
 
+internal static class HistoryPreviews
+{
+    // Overlap WinRT text requests on the calling dispatcher. Keep item order and
+    // never retain clipboard data across sessions or start one worker per entry.
+    internal static async Task<HistoryEntry[]> ReadAsync<T>(IReadOnlyList<T> items,
+        Func<T, CancellationToken, Task<HistoryEntry>> read, CancellationToken token)
+    {
+        var entries = new HistoryEntry[items.Count];
+        int next = -1;
+        async Task ReadNextAsync()
+        {
+            while (true)
+            {
+                int index = Interlocked.Increment(ref next);
+                if (index >= entries.Length) return;
+                token.ThrowIfCancellationRequested();
+                entries[index] = await read(items[index], token);
+            }
+        }
+
+        await Task.WhenAll(Enumerable.Range(0, Math.Min(4, entries.Length)).Select(_ => ReadNextAsync()));
+        token.ThrowIfCancellationRequested();
+        return entries;
+    }
+}
+
 internal interface IHistorySource
 {
     Task<(HistoryResult Status, IReadOnlyList<HistoryEntry> Entries)> ReadAsync(CancellationToken token);

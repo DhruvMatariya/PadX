@@ -134,9 +134,9 @@ internal partial class ClipboardPanel : UserControl
         bool animate = previousFirst >= 0 && SystemParameters.ClientAreaAnimation;
         double from = Marker.Y;
         Marker.Y = target;
-        Marker.BeginAnimation(TranslateTransform.YProperty, animate ? Motion(from, target, 125) : null);
+        Marker.BeginAnimation(TranslateTransform.YProperty, animate ? Motion(from, target, 45) : null);
         if (animate && previousFirst != first)
-            Travel.BeginAnimation(TranslateTransform.YProperty, Motion(9 * Math.Sign(first - previousFirst), 0, 125));
+            Travel.BeginAnimation(TranslateTransform.YProperty, Motion(9 * Math.Sign(first - previousFirst), 0, 45));
         if (previousFirst < 0) Reveal();
         previousFirst = first;
     }
@@ -201,8 +201,8 @@ internal partial class ClipboardPanel : UserControl
     private void Reveal()
     {
         if (!SystemParameters.ClientAreaAnimation) return;
-        BeginAnimation(OpacityProperty, Motion(.2, 1, 135));
-        RenderTransform.BeginAnimation(TranslateTransform.YProperty, Motion(8, 0, 185));
+        BeginAnimation(OpacityProperty, Motion(.7, 1, 45));
+        RenderTransform.BeginAnimation(TranslateTransform.YProperty, Motion(3, 0, 60));
     }
 
     private static DoubleAnimation Motion(double from, double to, int ms) =>

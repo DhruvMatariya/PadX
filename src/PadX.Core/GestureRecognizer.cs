@@ -16,6 +16,24 @@ public sealed class GestureRecognizer
     private bool waitForRelease;
     private DateTimeOffset? lastTimestamp;
     private DateTimeOffset? lastFrameAt;
+    private static readonly TimeSpan RetouchWindow = TimeSpan.FromMilliseconds(150);
+    private (TrackedGesture Slide, Contact End, DateTimeOffset At)? recentSlide;
+
+    // A hybrid frame may contain the final sample of one slide and a fresh landing.
+    // Never infer a release from an ID swap or a second finger.
+    internal Contact? PairedRelease(ContactFrame? frame)
+    {
+        if (!IsSlideActive || frame?.Contacts is not [var first, var second] ||
+            first.IsTipDown == second.IsTipDown || first.Id == second.Id ||
+            !first.IsConfident || !second.IsConfident)
+            return null;
+        var up = first.IsTipDown ? second : first;
+        var down = first.IsTipDown ? first : second;
+        return up.Id == active!.Landing.Id && down.Id >= 0 && !previousDownIds.Contains(down.Id) &&
+            IsNormalized(down.X) && IsNormalized(down.Y) && IsNormalized(up.X) && IsNormalized(up.Y) &&
+            frame.Timestamp >= lastTimestamp && frame.Timestamp - lastFrameAt <= thresholds.MaxFrameGap
+            ? up : null;
+    }
 
     internal string? DiagnosticReason { get; private set; }
     internal string? LandingZone => active?.Zone.Id;
@@ -57,8 +75,12 @@ public sealed class GestureRecognizer
     /// <summary>Processes a frame and returns any gestures recognized in emission order.</summary>
     /// <param name="frame">A complete frame, or null to signal missing input.</param>
     /// <param name="profile">The effective binding context to snapshot if a finger lands on this frame.</param>
-    public IReadOnlyList<GestureEvent> ProcessFrame(ContactFrame? frame, Profile? profile = null) =>
-        ProcessFrame(frame, profile, null);
+    public IReadOnlyList<GestureEvent> ProcessFrame(ContactFrame? frame, Profile? profile = null)
+    {
+        if (PairedRelease(frame) is { } up)
+            ProcessFrame(new ContactFrame(frame!.Timestamp, [up]), profile, null);
+        return ProcessFrame(frame, profile, null);
+    }
 
     internal IReadOnlyList<GestureEvent> ProcessFrameWithLandingContext(ContactFrame? frame,
         Func<(IReadOnlyList<Zone> Zones, Profile Profile)> selectLandingContext) =>
@@ -105,6 +127,8 @@ public sealed class GestureRecognizer
 
         var events = new List<GestureEvent>();
         var now = frame.Timestamp;
+        if (recentSlide is { } prior && (now - prior.At > RetouchWindow || downIds.Count > downCount))
+            recentSlide = null;
         ExpireTap(now, events);
         if (active is not null && now - lastFrameAt > thresholds.MaxFrameGap)
         {
@@ -130,6 +154,8 @@ public sealed class GestureRecognizer
                 Finish(tracking, up, now, events);
             else
             {
+                if (tracking.Phase == Phase.SlideLocked && frame.Contacts.Count == 0)
+                    recentSlide = (tracking, tracking.LastContact, now);
                 DiagnosticReason = "contact lost or replaced";
                 Cancel(events, down is not null);
             }
@@ -166,6 +192,7 @@ public sealed class GestureRecognizer
         active = null;
         pendingTap = null;
         waitForRelease = false;
+        recentSlide = null;
         previousDownIds.Clear();
         lastTimestamp = lastFrameAt = null;
     }
@@ -173,6 +200,8 @@ public sealed class GestureRecognizer
     private void Start(Contact landing, DateTimeOffset now, Profile? profile, IReadOnlyList<Zone> landingZones,
         List<GestureEvent> events)
     {
+        var previous = recentSlide;
+        recentSlide = null;
         var zone = landingZones.FirstOrDefault(zone => landing.X >= zone.X && landing.X <= zone.X + zone.Width &&
             landing.Y >= zone.Y && landing.Y <= zone.Y + zone.Height);
         if (zone is null)
@@ -190,7 +219,16 @@ public sealed class GestureRecognizer
             EmitPendingTap(events);
         }
 
-        active = new TrackedGesture(zone, landing, now, snapshot);
+        // A nearby re-touch gets a fresh action and origin. Still require deliberate
+        // movement outside tap jitter, and never carry a lock or offset across lifts.
+        var quick = previous is { } prior && now - prior.At <= RetouchWindow &&
+            prior.Slide.Zone == zone && Distance(prior.End, landing) <= 0.05 &&
+            SameContext(prior.Slide.Profile, snapshot, zone.Id);
+        active = new TrackedGesture(zone, landing, now, snapshot)
+        {
+            LockDistance = quick ? Math.Min(thresholds.SlideMinMovement, thresholds.TapMaxMovement)
+                                 : thresholds.SlideMinMovement
+        };
     }
 
     private void Track(TrackedGesture tracking, Contact contact, DateTimeOffset now, List<GestureEvent> events)
@@ -203,18 +241,19 @@ public sealed class GestureRecognizer
         var along = tracking.Horizontal ? dx : dy;
         var cross = tracking.Horizontal ? dy : dx;
         if (Math.Abs(cross) >= thresholds.SlideMaxCrossAxisMovement ||
-            (Math.Abs(along) >= thresholds.SlideMinMovement && Math.Abs(cross) > Math.Abs(along)))
+            (Math.Abs(along) >= tracking.LockDistance && Math.Abs(cross) > Math.Abs(along)))
         {
             DiagnosticReason = "sideways movement";
             Cancel(events, fingersStillDown: true);
             return;
         }
 
+        tracking.LastContact = contact;
         UpdateMovement(tracking, contact);
         if (!tracking.CanTap)
             EmitPendingTap(events);
 
-        if (tracking.Phase == Phase.SlideLocked || Math.Abs(along) >= thresholds.SlideMinMovement)
+        if (tracking.Phase == Phase.SlideLocked || Math.Abs(along) >= tracking.LockDistance)
         {
             var delta = along - tracking.LastSlidePosition;
             if (delta != 0)
@@ -239,6 +278,8 @@ public sealed class GestureRecognizer
     private void Finish(TrackedGesture tracking, Contact contact, DateTimeOffset now, List<GestureEvent> events)
     {
         SlideCompleted = tracking.Phase == Phase.SlideLocked;
+        if (SlideCompleted)
+            recentSlide = (tracking, contact, now);
         active = null;
         UpdateMovement(tracking, contact);
         if (tracking.Phase != Phase.Tracking || !tracking.CanTap ||
@@ -291,6 +332,7 @@ public sealed class GestureRecognizer
     private void Cancel(List<GestureEvent> events, bool fingersStillDown)
     {
         active = null;
+        if (fingersStillDown) recentSlide = null;
         waitForRelease = fingersStillDown;
         EmitPendingTap(events);
     }
@@ -300,6 +342,7 @@ public sealed class GestureRecognizer
         CancellationReason = "missing, malformed, or out-of-order input";
         active = null;
         pendingTap = null;
+        recentSlide = null;
         waitForRelease = true;
     }
 
@@ -359,6 +402,8 @@ public sealed class GestureRecognizer
         public Zone Zone { get; } = zone;
         public bool Horizontal => Zone.Width >= Zone.Height;
         public Contact Landing { get; } = landing;
+        public Contact LastContact { get; set; } = landing;
+        public required double LockDistance { get; init; }
         public DateTimeOffset StartedAt { get; } = startedAt;
         public Profile? Profile { get; } = profile;
         public Phase Phase { get; set; }
