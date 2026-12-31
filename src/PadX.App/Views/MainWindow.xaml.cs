@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -12,7 +13,7 @@ namespace PadX.App.Views;
 
 public partial class MainWindow : Window
 {
-    public static string AppVersion => typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+    public static string AppVersion => typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
     private readonly SetupState tour = new(DesktopServices.LocalPreference("welcome-tour-seen"),
         Path.Combine(AppContext.BaseDirectory, ".padx-release"));
     internal bool TourPending => Tour.Visibility == Visibility.Visible;

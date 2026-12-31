@@ -89,7 +89,7 @@ internal sealed class ReaderChildProcess : IReaderChild, IReaderRuntimeInfo, IRe
             if (!File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
             {
                 var identity = System.Reflection.AssemblyName.GetAssemblyName(file);
-                if (identity.Name == "PadX.Reader" && identity.Version == new Version(1, 1, 0, 0))
+                if (identity.Name == "PadX.Reader" && identity.Version == typeof(ReaderChildProcess).Assembly.GetName().Version)
                     return;
             }
         }

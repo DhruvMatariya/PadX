@@ -1,4 +1,4 @@
-# Configuration compatibility in 7C
+# Configuration compatibility for PadX 1.0.0-rc.1
 
 The desktop opens `%APPDATA%\PadX\configuration.v2.json` under the same store lock as saves. Only when both primary and `.bak` are missing does desktop loading create validated factory V2 with a create-only write. It uses the default profile and factory edge zones, with no application profiles, startup registration or clipboard opt-in. Presets are user-created and start empty. The example JSON is never used as a seed. Standalone Reader and ordinary storage callers retain their existing missing-file behavior.
 

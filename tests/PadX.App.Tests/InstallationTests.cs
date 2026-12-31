@@ -23,9 +23,10 @@ public sealed class InstallationTests
 
     [Theory]
     [InlineData("PadX.Reader", "1.0.0.0", false)]
-    [InlineData("PadX.Reader", "1.1.0.0", true)]
+    [InlineData("PadX.Reader", "1.1.0.0", false)]
+    [InlineData("PadX.Reader", "1.0.0.1", true)]
     [InlineData("PadX.Reader", "2.0.0.0", false)]
-    [InlineData("Other", "1.1.0.0", false)]
+    [InlineData("Other", "1.0.0.1", false)]
     public void ChecksManagedMetadataWithoutExecutingReader(string name, string version, bool compatible)
     {
         var root = Directory.CreateTempSubdirectory("PadX bundle ");

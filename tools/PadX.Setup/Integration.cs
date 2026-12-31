@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Win32;
 using PadX.App.Services;
 using PadX.Core.Configuration;
@@ -100,7 +101,7 @@ internal sealed class Integration(string root)
             var properties = new Dictionary<string, string>
             {
                 ["DisplayName"] = "PadX",
-                ["DisplayVersion"] = typeof(Integration).Assembly.GetName().Version!.ToString(3),
+                ["DisplayVersion"] = typeof(Integration).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
                 ["InstallLocation"] = root,
                 ["DisplayIcon"] = executable,
                 ["UninstallString"] = $"\"{Path.Combine(root, ReleaseTree.Removal)}\"",
