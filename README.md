@@ -50,4 +50,4 @@ PadX uses C#, .NET 10, WPF and Windows Raw Input. See [Contributing](CONTRIBUTIN
 
 ## License
 
-[MIT](LICENSE) © 2026 Dhruv Matariya and Jenin Patel. Third-party components retain their own licenses.
+[MIT](LICENSE) © 2027 Dhruv Matariya and Jenin Patel. Third-party components retain their own licenses.
